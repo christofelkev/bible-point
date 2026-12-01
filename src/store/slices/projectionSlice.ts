@@ -1,10 +1,10 @@
 import type { StateCreator } from 'zustand'
-import type { AppState, ProjectionSlice, PlaylistItem } from '../types'
+import type { AppState, ProjectionSlice, PlaylistItem, PlaylistTypographyOverride } from '../types'
 import type { ProjectionState } from '../../types/projection'
 import { formatRange } from '../../types/bible'
 import { projectionChannel, outputWindow, defaultMonitor } from '../../services/projection'
 import { isTauri } from '../../services/platform'
-import { nextId, cloneTheme } from '../utils'
+import { nextId, cloneTheme, resolveEffectiveTheme } from '../utils'
 
 export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSlice> = (set, get) => ({
   mode: 'logo',
@@ -191,10 +191,24 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   },
 
   publish() {
-    const { mode, liveVerses, liveSlide, theme, liveBackgroundOverride, revision } = get()
-    const activeTheme = liveBackgroundOverride
-      ? { ...theme, background: liveBackgroundOverride }
-      : theme
+    const {
+      mode,
+      liveVerses,
+      liveSlide,
+      theme,
+      liveBackgroundOverride,
+      playlist,
+      activePlaylistId,
+      revision,
+    } = get()
+    const activeItem = activePlaylistId
+      ? playlist.find((item) => item.id === activePlaylistId)
+      : undefined
+    const activeTheme = resolveEffectiveTheme(
+      theme,
+      liveBackgroundOverride,
+      activeItem?.typographyOverride,
+    )
 
     const snapshot: ProjectionState = {
       mode,
@@ -315,6 +329,101 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
       activePlaylistId: id,
     })
     get().publish()
+  },
+
+  updatePlaylistItemTypography(id, patch) {
+    const { playlist, activePlaylistId } = get()
+    let found = false
+    const nextPlaylist = playlist.map((item) => {
+      if (item.id !== id) return item
+      found = true
+      const nextOverride: PlaylistTypographyOverride = {
+        ...item.typographyOverride,
+        ...patch,
+      }
+      if ('fontFamily' in patch && patch.fontSrc === undefined) {
+        delete nextOverride.fontSrc
+        delete nextOverride.fontPath
+      }
+      return {
+        ...item,
+        typographyOverride: nextOverride,
+      }
+    })
+    if (!found) return
+
+    set({ playlist: nextPlaylist })
+    if (activePlaylistId === id) {
+      get().publish()
+    }
+  },
+
+  resetPlaylistItemTypography(id) {
+    const { playlist, activePlaylistId } = get()
+    let found = false
+    const nextPlaylist = playlist.map((item) => {
+      if (item.id !== id || !item.typographyOverride) return item
+      found = true
+      const { typographyOverride: _removed, ...rest } = item
+      return rest
+    })
+    if (!found) return
+
+    set({ playlist: nextPlaylist })
+    if (activePlaylistId === id) {
+      get().publish()
+    }
+  },
+
+  syncSongChanges(song, prevSlides) {
+    const { playlist, activePlaylistId, mode, liveSlide, liveSongSlides, activeLiveSlideIndex } = get()
+    let playlistChanged = false
+    const nextPlaylist = playlist.map((item) => {
+      if (item.songId !== song.id) return item
+      playlistChanged = true
+      return {
+        ...item,
+        label: song.title,
+        artist: song.artist,
+        slides: song.slides,
+      }
+    })
+
+    if (playlistChanged) {
+      set({ playlist: nextPlaylist })
+    }
+
+    const isSongLive = mode === 'live' && liveSlide?.kind === 'song'
+    if (!isSongLive || song.slides.length === 0) return
+
+    const activeItemMatches = Boolean(
+      activePlaylistId &&
+        nextPlaylist.some((item) => item.id === activePlaylistId && item.songId === song.id),
+    )
+    const workspaceSlidesMatch = Boolean(
+      !activePlaylistId &&
+        prevSlides &&
+        liveSongSlides.length === prevSlides.length &&
+        liveSongSlides.every((s, i) => s.lines.join('\n') === prevSlides[i]?.lines.join('\n')),
+    )
+
+    if (activeItemMatches || workspaceSlidesMatch) {
+      const idx = Math.min(Math.max(0, activeLiveSlideIndex), song.slides.length - 1)
+      const nextSlide = song.slides[idx]
+      const activeSlideChanged =
+        nextSlide.lines.join('\n') !== liveSlide.lines.join('\n') ||
+        nextSlide.badge !== liveSlide.badge
+
+      set({
+        liveSongSlides: song.slides,
+        liveSlide: nextSlide,
+        activeLiveSlideIndex: idx,
+        ...(activeSlideChanged ? { revision: get().revision + 1 } : {}),
+      })
+      if (activeSlideChanged) {
+        get().publish()
+      }
+    }
   },
 
   clearPlaylist() {

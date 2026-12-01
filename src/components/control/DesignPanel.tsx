@@ -1,16 +1,19 @@
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine,
   FoldVertical, Save, Upload, Palette, Trash2, X, Share, FolderInput, Type as TypeIcon,
+  RefreshCw, Sliders, Video,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
-import { FONT_OPTIONS, GRADIENT_SWATCHES } from '../../data/presets'
+import { FONT_OPTIONS, GRADIENT_SWATCHES, STAGE_LAYOUT_PRESETS } from '../../data/presets'
 import { backgroundCss } from '../stage/StageBackground'
 import {
   Button, ColorField, Field, Section, Segmented, Select, Slider, Toggle,
 } from '../ui/controls'
 import { importBackgroundFile, importFontFile } from '../../services/media'
+import { listCameraDevices, type CameraDeviceInfo } from '../../services/camera'
+import { StageEditorModal } from './StageEditorModal'
 
 /** Everything that shapes the look of the output, grouped by what it affects. */
 export function DesignPanel() {
@@ -32,7 +35,32 @@ export function DesignPanel() {
   const fontRef = useRef<HTMLInputElement>(null)
   const [mediaError, setMediaError] = useState<string | null>(null)
   const [presetNote, setPresetNote] = useState<string | null>(null)
+  const [cameras, setCameras] = useState<CameraDeviceInfo[]>([])
+  const [loadingCameras, setLoadingCameras] = useState(false)
+  const [stageEditorOpen, setStageEditorOpen] = useState(false)
   const { background, overlay, typography: type, layout, transition } = theme
+
+  const refreshCameras = useCallback(async () => {
+    setLoadingCameras(true)
+    try {
+      const list = await listCameraDevices()
+      setCameras(list)
+      return list
+    } finally {
+      setLoadingCameras(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (background.kind !== 'camera' || cameras.length > 0) return
+    let cancelled = false
+    void listCameraDevices().then((list) => {
+      if (!cancelled) setCameras(list)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [background.kind, cameras.length])
 
   /**
    * On desktop the file is copied into app storage so the theme still finds it
@@ -63,7 +91,7 @@ export function DesignPanel() {
    * Image and video are one choice to the operator — they pick a file and the
    * app works out which it is — so the picker collapses them into "Media".
    */
-  type BackgroundChoice = 'solid' | 'gradient' | 'media'
+  type BackgroundChoice = 'solid' | 'gradient' | 'media' | 'camera'
   const backgroundChoice: BackgroundChoice =
     background.kind === 'image' || background.kind === 'video' ? 'media' : background.kind
 
@@ -74,6 +102,16 @@ export function DesignPanel() {
       setBackground({
         kind: 'gradient', shape: 'linear', angle: 160,
         stops: [{ color: '#0b1224', at: 0 }, { color: '#1c2b52', at: 100 }],
+      })
+    } else if (choice === 'camera') {
+      void refreshCameras().then((list) => {
+        const first = list[0]
+        setBackground({
+          kind: 'camera',
+          deviceId: first?.deviceId ?? '',
+          label: first?.label,
+          fit: 'cover',
+        })
       })
     } else fileRef.current?.click()
   }
@@ -192,6 +230,7 @@ export function DesignPanel() {
               { value: 'solid', label: 'Solid' },
               { value: 'gradient', label: 'Gradien' },
               { value: 'media', label: 'Media' },
+              { value: 'camera', label: 'DSLR' },
             ]}
           />
         </Field>
@@ -269,6 +308,66 @@ export function DesignPanel() {
                 options={[{ value: 'cover', label: 'Penuhi' }, { value: 'contain', label: 'Muat' }]}
               />
             </Field>
+          </>
+        )}
+
+        {background.kind === 'camera' && (
+          <>
+            <Field label="Kamera">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                <Select
+                  className="flex-1 min-w-0 h-7"
+                  value={background.deviceId}
+                  onChange={(deviceId) => {
+                    const found = cameras.find((c) => c.deviceId === deviceId)
+                    setBackground({
+                      ...background,
+                      deviceId,
+                      label: found?.label,
+                    })
+                  }}
+                  options={
+                    cameras.length > 0
+                      ? cameras.map((c) => ({ value: c.deviceId, label: c.label }))
+                      : [{ value: background.deviceId, label: background.label || 'Mendeteksi kamera...' }]
+                  }
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="Muat ulang daftar kamera / capture card"
+                  onClick={() => void refreshCameras()}
+                >
+                  <RefreshCw size={11} className={loadingCameras ? 'animate-spin' : ''} />
+                </Button>
+              </div>
+            </Field>
+            <Field label="Isi bingkai">
+              <Segmented
+                value={background.fit}
+                onChange={(fit) => setBackground({ ...background, fit })}
+                options={[{ value: 'cover', label: 'Penuhi' }, { value: 'contain', label: 'Muat' }]}
+              />
+            </Field>
+            <Field label="Balik (Mirror)">
+              <Toggle
+                checked={Boolean(background.mirror)}
+                onChange={(mirror) => setBackground({ ...background, mirror })}
+              />
+            </Field>
+            <Field label="Fokus Output" hint="driver eksklusif">
+              <Toggle
+                checked={Boolean(background.outputOnly)}
+                onChange={(outputOnly) => setBackground({ ...background, outputOnly })}
+              />
+            </Field>
+            <p className="text-[10px] leading-relaxed text-ink-400 flex items-start gap-1.5">
+              <Video size={11} className="shrink-0 mt-0.5 text-sky-400" />
+              <span>
+                Hubungkan DSLR via Capture Card / Webcam Utility. Aktifkan <b>Fokus Output</b> bila
+                kamera gagal terbuka di dua jendela sekaligus.
+              </span>
+            </p>
           </>
         )}
 
@@ -375,7 +474,63 @@ export function DesignPanel() {
         </Field>
       </Section>
 
-      <Section title="Tata Letak">
+      <Section
+        title="Tata Letak Stage"
+        action={
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setStageEditorOpen(true)}
+            title="Buka editor visual drag & resize kotak Video dan Lirik"
+          >
+            <Sliders size={11} /> Atur Stage
+          </Button>
+        }
+      >
+        <div className="flex flex-wrap gap-1">
+          {STAGE_LAYOUT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              title={preset.description}
+              onClick={() => patchLayout(preset.patch)}
+              className="px-2 py-1 rounded bg-ink-900 hover:bg-ink-800 border border-ink-800 hover:border-ink-600 text-[10px] font-medium text-ink-300 hover:text-white transition-colors cursor-pointer"
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
+
+        <Field label="Scale Video" hint="zoom media">
+          <Slider
+            value={Math.round((layout.mediaScale ?? 1) * 100)}
+            min={50}
+            max={250}
+            step={5}
+            suffix="%"
+            onChange={(pct) => patchLayout({ mediaScale: pct / 100 })}
+          />
+        </Field>
+        <Field label="Scale Lirik" hint="pengali teks">
+          <Slider
+            value={Math.round((layout.textScale ?? 1) * 100)}
+            min={50}
+            max={200}
+            step={5}
+            suffix="%"
+            onChange={(pct) => patchLayout({ textScale: pct / 100 })}
+          />
+        </Field>
+
+        <Button
+          variant="solid"
+          size="sm"
+          className="w-full"
+          onClick={() => setStageEditorOpen(true)}
+        >
+          <Sliders size={12} /> Editor Posisi Video & Lirik (Visual)
+        </Button>
+
         <Field label="Rata teks">
           <Segmented
             value={layout.align}
@@ -473,6 +628,11 @@ export function DesignPanel() {
           dipakai lagi minggu depan.
         </p>
       </div>
+
+      <StageEditorModal
+        isOpen={stageEditorOpen}
+        onClose={() => setStageEditorOpen(false)}
+      />
     </div>
   )
 }

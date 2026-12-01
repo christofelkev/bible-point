@@ -200,11 +200,15 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
     return base
   })()
 
+  const textBox = layout.textBox
+  const textScale = layout.textScale ?? 1
+  const textBoxBackground = layout.textBoxBackground
+
   const referenceBlock = showReference && (
     <div
       className="shrink-0 flex items-center flex-wrap gap-2"
       style={{
-        fontSize: `${type.size * layout.referenceScale * fit}cqh`,
+        fontSize: `${type.size * textScale * layout.referenceScale * fit}cqh`,
         opacity: 0.75,
         letterSpacing: '0.06em',
         fontWeight: 500,
@@ -218,6 +222,36 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
     </div>
   )
 
+  const textContainerStyle: React.CSSProperties = textBox
+    ? {
+        left: `${textBox.x}cqw`,
+        top: `${textBox.y}cqh`,
+        width: `${textBox.width}cqw`,
+        height: `${textBox.height}cqh`,
+        background: textBoxBackground || undefined,
+        borderRadius: textBoxBackground ? '1.2cqh' : undefined,
+        justifyContent: justify,
+        alignItems: crossAlign,
+        padding: `${Math.min(layout.padding, 6)}cqh ${Math.min(layout.padding, 6)}cqw`,
+        color: type.color,
+        fontFamily: type.fontSrc
+          ? `"${type.fontFamily}", ${fontStack('Inter')}`
+          : fontStack(type.fontFamily),
+        textAlign: layout.align,
+        ...enterStyle,
+      }
+    : {
+        justifyContent: justify,
+        alignItems: crossAlign,
+        padding: `${layout.padding}cqh ${layout.padding}cqh`,
+        color: type.color,
+        fontFamily: type.fontSrc
+          ? `"${type.fontFamily}", ${fontStack('Inter')}`
+          : fontStack(type.fontFamily),
+        textAlign: layout.align,
+        ...enterStyle,
+      }
+
   return (
     <div
       className="absolute inset-0 overflow-hidden"
@@ -225,7 +259,12 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
     >
       {fontFace && <style>{fontFace}</style>}
 
-      <StageBackground background={theme.background} overlay={theme.overlay} />
+      <StageBackground
+        background={theme.background}
+        overlay={theme.overlay}
+        layout={layout}
+        isPreview={showSafeArea}
+      />
 
       {showSafeArea && (
         <div
@@ -252,18 +291,8 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
       {showText && (
         <div
           ref={flowRef}
-          className="absolute inset-0 flex flex-col"
-          style={{
-            justifyContent: justify,
-            alignItems: crossAlign,
-            padding: `${layout.padding}cqh ${layout.padding}cqh`,
-            color: type.color,
-            fontFamily: type.fontSrc
-              ? `"${type.fontFamily}", ${fontStack('Inter')}`
-              : fontStack(type.fontFamily),
-            textAlign: layout.align,
-            ...enterStyle,
-          }}
+          className={textBox ? 'absolute flex flex-col overflow-hidden' : 'absolute inset-0 flex flex-col'}
+          style={textContainerStyle}
         >
           {/* One wrapper so the whole block can be measured at once. It must not
               shrink: a squashed flex item would report the height it was forced
@@ -283,8 +312,8 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
             {slide ? (
               <div
                 style={{
-                  maxWidth: `${layout.maxWidth}cqw`,
-                  fontSize: `${type.size * fit}cqh`,
+                  maxWidth: textBox ? '100%' : `${layout.maxWidth}cqw`,
+                  fontSize: `${type.size * textScale * fit}cqh`,
                   fontWeight: type.weight,
                   lineHeight: type.lineHeight,
                   letterSpacing: `${type.letterSpacing}px`,
@@ -303,8 +332,8 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
             ) : (
               <div
                 style={{
-                  maxWidth: `${layout.maxWidth}cqw`,
-                  fontSize: `${type.size * fit}cqh`,
+                  maxWidth: textBox ? '100%' : `${layout.maxWidth}cqw`,
+                  fontSize: `${type.size * textScale * fit}cqh`,
                   fontWeight: type.weight,
                   lineHeight: type.lineHeight,
                   letterSpacing: `${type.letterSpacing}px`,

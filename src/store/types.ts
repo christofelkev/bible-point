@@ -26,6 +26,14 @@ export const PANEL_CONSTRAINTS = {
   bottom: { min: 42, max: 360 },
 }
 
+/** Per-item typography override stored on a playlist entry (Ala ProPresenter). */
+export interface PlaylistTypographyOverride {
+  fontFamily?: string
+  fontSrc?: string
+  fontPath?: string
+  size?: number
+}
+
 /** One entry in the unified service order (Scripture, Song, or Presentation). */
 export interface PlaylistItem {
   id: string
@@ -39,6 +47,8 @@ export interface PlaylistItem {
   /** Theme override; falls back to the active theme when absent. */
   themeId?: string
   backgroundOverride?: Background
+  /** Per-item font family and size override; merged on top of the item's theme. */
+  typographyOverride?: PlaylistTypographyOverride
 }
 
 export type PanelTab = 'design' | 'playlist' | 'library'
@@ -167,6 +177,9 @@ export interface ProjectionSlice {
   removeFromPlaylist: (id: string) => void
   movePlaylistItem: (id: string, delta: number) => void
   projectPlaylistItem: (id: string) => void
+  updatePlaylistItemTypography: (id: string, patch: PlaylistTypographyOverride) => void
+  resetPlaylistItemTypography: (id: string) => void
+  syncSongChanges: (song: Song, prevSlides?: ProjectionSlide[]) => void
   clearPlaylist: () => void
 }
 

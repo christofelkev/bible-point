@@ -23,6 +23,7 @@ export const createSongSlice: StateCreator<AppState, [], [], SongSlice> = (set, 
   async saveSong(song) {
     const { songs } = get()
     const idx = songs.findIndex((s) => s.id === song.id)
+    const prevSlides = idx >= 0 ? songs[idx].slides : undefined
     let nextSongs: Song[]
     if (idx >= 0) {
       nextSongs = [...songs]
@@ -32,6 +33,7 @@ export const createSongSlice: StateCreator<AppState, [], [], SongSlice> = (set, 
     }
     set({ songs: nextSongs, activeSongId: song.id, presentationSubTab: 'songs' })
     await songStore.save(nextSongs)
+    get().syncSongChanges(song, prevSlides)
 
     if (idx < 0 && get().selectedLibraryPlaylistId) {
       void get().addSongsToSongPlaylist(get().selectedLibraryPlaylistId!, [song.id])

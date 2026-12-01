@@ -13,6 +13,8 @@ import {
   Upload,
   X,
   MoreVertical,
+  Pencil,
+  Check,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
@@ -76,6 +78,11 @@ export function LiveWorkspace() {
     x: number
     y: number
     slideIndex: number
+  } | null>(null)
+  const [quickEdit, setQuickEdit] = useState<{
+    songId: string
+    slideIndex: number
+    text: string
   } | null>(null)
 
   // Live state
@@ -189,6 +196,57 @@ export function LiveWorkspace() {
     if (mode === 'live' && activeLiveSlideIndex >= 0 && activeLiveSlideIndex < newSlides.length) {
       goLiveSlide(newSlides[activeLiveSlideIndex], newSlides, activeLiveSlideIndex)
     }
+  }
+
+  const startQuickEdit = (slideIndex: number) => {
+    if (!activeSong) return
+    const targetSlide = activeSong.slides[slideIndex]
+    if (!targetSlide) return
+    setQuickEdit({
+      songId: activeSong.id,
+      slideIndex,
+      text: targetSlide.lines.join('\n'),
+    })
+  }
+
+  const cancelQuickEdit = () => {
+    setQuickEdit(null)
+  }
+
+  const commitQuickEdit = () => {
+    if (!quickEdit || !activeSong || quickEdit.songId !== activeSong.id) {
+      setQuickEdit(null)
+      return
+    }
+
+    const nextLines = quickEdit.text
+      .split(/\r?\n/)
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim().length > 0)
+
+    const targetIdx = quickEdit.slideIndex
+    setQuickEdit(null)
+
+    if (nextLines.length === 0) return
+
+    const prevLines = activeSong.slides[targetIdx]?.lines ?? []
+    if (
+      nextLines.length === prevLines.length &&
+      nextLines.every((line, i) => line === prevLines[i])
+    ) {
+      return
+    }
+
+    const newSlides = activeSong.slides.map((s, idx) =>
+      idx === targetIdx ? { ...s, lines: nextLines } : s,
+    )
+    const updatedSong: Song = {
+      ...activeSong,
+      slides: newSlides,
+      rawLyrics: serializeSlidesToRawLyrics(newSlides),
+      updatedAt: new Date().toISOString(),
+    }
+    void saveSong(updatedSong)
   }
 
   return (
@@ -517,11 +575,15 @@ export function LiveWorkspace() {
                     const live = isSlideLive(slide, index)
                     const badgeStyle = getGroupColorClasses(slide.badge)
                     const hotkey = sectionHotkeys[slide.badge ?? '']
+                    const isEditing =
+                      quickEdit?.songId === activeSong.id && quickEdit.slideIndex === index
 
                     return (
                       <div
                         key={index}
-                        onClick={() => goLiveSlide(slide, activeSong.slides, index)}
+                        onClick={() => {
+                          if (!isEditing) goLiveSlide(slide, activeSong.slides, index)
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault()
                           setContextMenu({
@@ -531,10 +593,12 @@ export function LiveWorkspace() {
                           })
                         }}
                         className={clsx(
-                          'relative rounded-xl border p-4 flex flex-col justify-between transition-all cursor-pointer aspect-video select-none group',
-                          live
-                            ? 'border-amber-400 bg-amber-950/30 ring-2 ring-amber-400/40 shadow-lg shadow-amber-500/10'
-                            : 'border-ink-800 bg-ink-900/50 hover:border-ink-600 hover:bg-ink-900',
+                          'relative rounded-xl border p-4 flex flex-col justify-between transition-all aspect-video select-none group',
+                          isEditing
+                            ? 'border-sky-400 bg-ink-900 ring-2 ring-sky-400/30 shadow-lg'
+                            : live
+                              ? 'border-amber-400 bg-amber-950/30 ring-2 ring-amber-400/40 shadow-lg shadow-amber-500/10 cursor-pointer'
+                              : 'border-ink-800 bg-ink-900/50 hover:border-ink-600 hover:bg-ink-900 cursor-pointer',
                         )}
                       >
                         <div className="flex items-center justify-between gap-1 mb-2">
@@ -552,26 +616,96 @@ export function LiveWorkspace() {
                             )}
                           </span>
 
-                          {live && (
-                            <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/30">
-                              <Radio size={9} /> Live
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  title="Simpan Quick Edit (Ctrl+Enter)"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    commitQuickEdit()
+                                  }}
+                                  className="p-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 transition-colors cursor-pointer"
+                                >
+                                  <Check size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Batal (Esc)"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    cancelQuickEdit()
+                                  }}
+                                  className="p-1 rounded bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white border border-ink-700 transition-colors cursor-pointer"
+                                >
+                                  <X size={11} />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  title="Quick Edit Lirik"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    startQuickEdit(index)
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 p-1 rounded bg-ink-800/90 hover:bg-ink-700 text-ink-300 hover:text-amber-300 transition-opacity cursor-pointer"
+                                >
+                                  <Pencil size={11} />
+                                </button>
+                                {live && (
+                                  <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/30">
+                                    <Radio size={9} /> Live
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="flex-1 flex flex-col justify-center text-center px-1 overflow-hidden">
-                          {slide.lines.map((line, lIdx) => (
-                            <div
-                              key={lIdx}
-                              className={clsx(
-                                'text-xs leading-snug line-clamp-2',
-                                live ? 'text-white font-semibold' : 'text-ink-300 group-hover:text-ink-100',
-                              )}
-                            >
-                              {line}
-                            </div>
-                          ))}
-                        </div>
+                        {isEditing ? (
+                          <textarea
+                            autoFocus
+                            value={quickEdit.text}
+                            onChange={(e) =>
+                              setQuickEdit((prev) =>
+                                prev ? { ...prev, text: e.target.value } : null,
+                              )
+                            }
+                            onClick={(e) => e.stopPropagation()}
+                            onBlur={commitQuickEdit}
+                            onKeyDown={(e) => {
+                              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                e.preventDefault()
+                                commitQuickEdit()
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                cancelQuickEdit()
+                              }
+                            }}
+                            placeholder="Ketik lirik (Ctrl+Enter simpan, Esc batal)..."
+                            className="flex-1 w-full resize-none rounded-lg bg-ink-950/90 border border-ink-700 px-2 py-1.5 text-xs text-white text-center leading-snug focus:outline-none focus:border-sky-400"
+                          />
+                        ) : (
+                          <div className="flex-1 flex flex-col justify-center text-center px-1 overflow-hidden">
+                            {slide.lines.map((line, lIdx) => (
+                              <div
+                                key={lIdx}
+                                className={clsx(
+                                  'text-xs leading-snug line-clamp-2',
+                                  live ? 'text-white font-semibold' : 'text-ink-300 group-hover:text-ink-100',
+                                )}
+                              >
+                                {line}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )
                   })}
@@ -747,6 +881,7 @@ export function LiveWorkspace() {
           targetIndex={contextMenu.slideIndex}
           currentBadge={activeSong.slides[contextMenu.slideIndex]?.badge}
           isSectionStart={activeSong.slides[contextMenu.slideIndex]?.isSectionStart}
+          onQuickEdit={() => startQuickEdit(contextMenu.slideIndex)}
           onSelectGroup={handleSelectGroup}
           onRemoveSectionStart={handleRemoveSectionStart}
           onClose={() => setContextMenu(null)}

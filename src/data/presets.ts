@@ -1,4 +1,4 @@
-import type { Theme } from '../types/theme'
+import type { StageLayout, Theme } from '../types/theme'
 
 /** Sensible typography defaults shared by every built-in preset. */
 const baseTypography = {
@@ -129,4 +129,94 @@ export const GRADIENT_SWATCHES: Array<{ name: string; stops: Array<{ color: stri
   { name: 'Slate', angle: 180, stops: [{ color: '#3a4256', at: 0 }, { color: '#14171f', at: 100 }] },
   { name: 'Rose', angle: 140, stops: [{ color: '#c9748b', at: 0 }, { color: '#3d1830', at: 100 }] },
   { name: 'Gold', angle: 145, stops: [{ color: '#d4a24c', at: 0 }, { color: '#4a2f0d', at: 100 }] },
+]
+
+export interface StageLayoutPreset {
+  id: string
+  name: string
+  description: string
+  patch: Partial<StageLayout>
+}
+
+/** One-click ProPresenter-style stage layouts for combining live video/DSLR and lyrics. */
+export const STAGE_LAYOUT_PRESETS: StageLayoutPreset[] = [
+  {
+    id: 'fullscreen',
+    name: 'Penuh',
+    description: 'Video penuh & lirik di tengah',
+    patch: {
+      backdropColor: '#000000',
+      mediaBox: undefined,
+      mediaScale: 1,
+      mediaOffsetX: 0,
+      mediaOffsetY: 0,
+      textBox: undefined,
+      textBoxBackground: undefined,
+      textScale: 1,
+      align: 'center',
+      verticalAlign: 'middle',
+      padding: 8,
+      maxWidth: 82,
+    },
+  },
+  {
+    id: 'lower-third',
+    name: 'Lirik Bawah',
+    description: 'Video penuh & bar lirik di bawah banget',
+    patch: {
+      backdropColor: '#000000',
+      mediaBox: { x: 0, y: 0, width: 100, height: 100 },
+      textBox: { x: 3, y: 74, width: 94, height: 23 },
+      textBoxBackground: 'rgba(0, 0, 0, 0.68)',
+      align: 'center',
+      verticalAlign: 'middle',
+      padding: 3,
+      maxWidth: 96,
+    },
+  },
+  {
+    id: 'split-top-bottom',
+    name: 'Atas / Bawah',
+    description: 'Video kamera di atas, lirik bersih di bawah',
+    patch: {
+      backdropColor: '#000000',
+      mediaBox: { x: 0, y: 0, width: 100, height: 73 },
+      textBox: { x: 4, y: 75, width: 92, height: 22 },
+      textBoxBackground: undefined,
+      align: 'center',
+      verticalAlign: 'middle',
+      padding: 2,
+      maxWidth: 96,
+    },
+  },
+  {
+    id: 'split-left-right',
+    name: 'Kiri / Kanan',
+    description: 'Video di kiri, lirik di kanan',
+    patch: {
+      backdropColor: '#000000',
+      mediaBox: { x: 0, y: 0, width: 58, height: 100 },
+      textBox: { x: 60, y: 8, width: 37, height: 84 },
+      textBoxBackground: undefined,
+      align: 'center',
+      verticalAlign: 'middle',
+      padding: 3,
+      maxWidth: 96,
+    },
+  },
+  {
+    id: 'pip-top-right',
+    name: 'PiP Video',
+    description: 'Kotak video di kanan atas, lirik di kiri',
+    patch: {
+      backdropColor: '#0b1224',
+      mediaBox: { x: 61, y: 6, width: 35, height: 35 },
+      textBox: { x: 5, y: 12, width: 53, height: 76 },
+      textBoxBackground: undefined,
+      align: 'left',
+      verticalAlign: 'middle',
+      padding: 3,
+      maxWidth: 96,
+    },
+  },
 ]

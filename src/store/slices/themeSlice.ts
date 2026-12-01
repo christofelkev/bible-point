@@ -49,7 +49,7 @@ export const createThemeSlice: StateCreator<AppState, [], [], ThemeSlice> = (set
 
   setBackground(background) {
     const { theme } = get()
-    set({ theme: { ...theme, background } })
+    set({ theme: { ...theme, background }, liveBackgroundOverride: null })
     get().publish()
   },
 

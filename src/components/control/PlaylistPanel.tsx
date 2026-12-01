@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronUp, ListMusic, Play, Trash2, Music, BookOpen, Presentation } from 'lucide-react'
+import { ChevronDown, ChevronUp, ListMusic, Play, Trash2, Music, BookOpen, Presentation, RotateCcw, Type } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
+import { FONT_OPTIONS } from '../../data/presets'
 import { Button } from '../ui/controls'
 
 /**
@@ -13,8 +14,11 @@ export function PlaylistPanel() {
   const projectPlaylistItem = useAppStore((s) => s.projectPlaylistItem)
   const removeFromPlaylist = useAppStore((s) => s.removeFromPlaylist)
   const movePlaylistItem = useAppStore((s) => s.movePlaylistItem)
+  const updatePlaylistItemTypography = useAppStore((s) => s.updatePlaylistItemTypography)
+  const resetPlaylistItemTypography = useAppStore((s) => s.resetPlaylistItemTypography)
   const clearPlaylist = useAppStore((s) => s.clearPlaylist)
   const themes = useAppStore((s) => s.themes)
+  const activeTheme = useAppStore((s) => s.theme)
 
   if (playlist.length === 0) {
     return (
@@ -47,7 +51,16 @@ export function PlaylistPanel() {
           const active = item.id === activePlaylistId
           const isPresentation = item.kind === 'presentation'
           const isSong = item.kind === 'song'
-          const themeName = themes.find((t) => t.id === item.themeId)?.name
+          const itemTheme = item.themeId ? themes.find((t) => t.id === item.themeId) : undefined
+          const themeName = itemTheme?.name
+          const baseTypography = itemTheme?.typography ?? activeTheme.typography
+          const currentFontFamily = item.typographyOverride?.fontFamily ?? baseTypography.fontFamily
+          const currentFontSize = item.typographyOverride?.size ?? baseTypography.size
+          const hasFontOverride = Boolean(
+            item.typographyOverride &&
+              (item.typographyOverride.fontFamily !== undefined ||
+                item.typographyOverride.size !== undefined),
+          )
 
           return (
             <li
@@ -124,6 +137,98 @@ export function PlaylistPanel() {
                   <Play size={12} className={active ? 'text-amber-400 fill-current' : 'text-brand-400'} />
                 </IconButton>
               </div>
+
+              {isSong && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="px-2.5 pb-2 pt-1.5 flex items-center gap-1.5 border-t border-ink-800/60"
+                >
+                  <Type size={11} className="text-ink-500 shrink-0" />
+                  <select
+                    aria-label={`Font untuk ${item.label}`}
+                    title="Ubah font khusus lagu ini di playlist"
+                    value={currentFontFamily}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (baseTypography.fontSrc && val === baseTypography.fontFamily) {
+                        updatePlaylistItemTypography(item.id, {
+                          fontFamily: val,
+                          fontSrc: baseTypography.fontSrc,
+                          fontPath: baseTypography.fontPath,
+                        })
+                      } else {
+                        updatePlaylistItemTypography(item.id, {
+                          fontFamily: val,
+                          fontSrc: undefined,
+                          fontPath: undefined,
+                        })
+                      }
+                    }}
+                    className="flex-1 min-w-0 h-6 px-1.5 rounded bg-ink-950 border border-ink-800 text-[11px] text-ink-200 focus:outline-none focus:border-ink-600 cursor-pointer"
+                  >
+                    {baseTypography.fontSrc &&
+                      !FONT_OPTIONS.some((f) => f.value === baseTypography.fontFamily) && (
+                        <option value={baseTypography.fontFamily} className="bg-ink-900 text-white">
+                          {baseTypography.fontFamily} (Kustom)
+                        </option>
+                      )}
+                    {FONT_OPTIONS.map((f) => (
+                      <option key={f.value} value={f.value} className="bg-ink-900 text-white">
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="shrink-0 flex items-center rounded bg-ink-950 border border-ink-800 overflow-hidden">
+                    <button
+                      type="button"
+                      title="Kecilkan ukuran font"
+                      disabled={currentFontSize <= 2.0}
+                      onClick={() => {
+                        const nextSize = Math.max(2.0, Math.round((currentFontSize - 0.4) * 10) / 10)
+                        updatePlaylistItemTypography(item.id, { size: nextSize })
+                      }}
+                      className="h-6 px-1.5 text-[10px] font-bold text-ink-300 hover:text-white hover:bg-ink-800 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                      A-
+                    </button>
+                    <span
+                      title="Ukuran font (% tinggi layar)"
+                      className={clsx(
+                        'px-1.5 text-[10px] tabular-nums border-x border-ink-800 select-none',
+                        item.typographyOverride?.size !== undefined
+                          ? 'text-amber-300 font-semibold'
+                          : 'text-ink-400',
+                      )}
+                    >
+                      {currentFontSize.toFixed(1)}
+                    </span>
+                    <button
+                      type="button"
+                      title="Tingkatkan ukuran font"
+                      disabled={currentFontSize >= 14.0}
+                      onClick={() => {
+                        const nextSize = Math.min(14.0, Math.round((currentFontSize + 0.4) * 10) / 10)
+                        updatePlaylistItemTypography(item.id, { size: nextSize })
+                      }}
+                      className="h-6 px-1.5 text-[10px] font-bold text-ink-300 hover:text-white hover:bg-ink-800 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+                    >
+                      A+
+                    </button>
+                  </div>
+
+                  {hasFontOverride && (
+                    <button
+                      type="button"
+                      title="Reset font & ukuran ke default tema"
+                      onClick={() => resetPlaylistItemTypography(item.id)}
+                      className="h-6 w-6 shrink-0 grid place-items-center rounded text-ink-400 hover:text-amber-300 hover:bg-ink-800 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw size={11} />
+                    </button>
+                  )}
+                </div>
+              )}
             </li>
           )
         })}

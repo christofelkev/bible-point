@@ -5,7 +5,7 @@
  * sent across the projection channel to the output window verbatim.
  */
 
-export type BackgroundKind = 'solid' | 'gradient' | 'image' | 'video'
+export type BackgroundKind = 'solid' | 'gradient' | 'image' | 'video' | 'camera'
 
 export interface SolidBackground {
   kind: 'solid'
@@ -60,11 +60,31 @@ export interface VideoBackground {
   seekTime?: number
 }
 
+/**
+ * Live video input from a DSLR, HDMI capture card, webcam, or virtual camera.
+ *
+ * The `MediaStream` itself is never persisted — only the hardware identifier
+ * and label travel across the projection channel and into settings.json.
+ */
+export interface CameraBackground {
+  kind: 'camera'
+  /** MediaDevices videoinput deviceId (empty string falls back to default camera). */
+  deviceId: string
+  /** Human-readable device label (e.g. "Cam Link 4K") used as fallback if USB port changes. */
+  label?: string
+  fit: 'cover' | 'contain'
+  /** Horizontal flip, helpful when camera faces front. */
+  mirror?: boolean
+  /** When true, only the projector output window opens the live stream (for exclusive capture drivers). */
+  outputOnly?: boolean
+}
+
 export type Background =
   | SolidBackground
   | GradientBackground
   | ImageBackground
   | VideoBackground
+  | CameraBackground
 
 export interface Overlay {
   /** 0..1 black scrim strength, keeps text readable over busy photos. */
@@ -107,6 +127,17 @@ export interface Typography {
   outlineColor: string
 }
 
+export interface StageBox {
+  /** Left position in % of stage width (0..100). */
+  x: number
+  /** Top position in % of stage height (0..100). */
+  y: number
+  /** Width in % of stage width (10..100). */
+  width: number
+  /** Height in % of stage height (10..100). */
+  height: number
+}
+
 export interface StageLayout {
   align: TextAlign
   verticalAlign: VerticalAlign
@@ -126,6 +157,22 @@ export interface StageLayout {
    * saved before it existed default to on, which is the safe behaviour.
    */
   autoFit?: boolean
+  /** Base stage color visible behind split/resized media boxes. */
+  backdropColor?: string
+  /** Optional positioned box for background media/video/DSLR (defaults to fullscreen). */
+  mediaBox?: StageBox
+  /** Zoom multiplier for media/video inside mediaBox (0.5..2.5, defaults to 1). */
+  mediaScale?: number
+  /** Horizontal pan percentage for media/video (-50..50, defaults to 0). */
+  mediaOffsetX?: number
+  /** Vertical pan percentage for media/video (-50..50, defaults to 0). */
+  mediaOffsetY?: number
+  /** Optional positioned box for lyrics/verses (e.g. lower third / bottom bar). */
+  textBox?: StageBox
+  /** Optional backdrop color/gradient behind the textBox (e.g. "rgba(0,0,0,0.68)"). */
+  textBoxBackground?: string
+  /** Overall scale multiplier for text/lyrics inside the stage (0.5..2.0, defaults to 1). */
+  textScale?: number
 }
 
 export type TransitionKind = 'none' | 'fade' | 'slide-up' | 'zoom'
@@ -150,4 +197,3 @@ export interface Theme {
   layout: StageLayout
   transition: Transition
 }
-

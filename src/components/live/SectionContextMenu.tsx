@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Pencil } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import { DEFAULT_SONG_GROUPS } from '../../data/songHotkeys'
 
@@ -8,6 +9,7 @@ interface Props {
   targetIndex: number
   currentBadge?: string
   isSectionStart?: boolean
+  onQuickEdit?: () => void
   onSelectGroup: (groupName: string) => void
   onRemoveSectionStart?: () => void
   onClose: () => void
@@ -19,6 +21,7 @@ export function SectionContextMenu({
   targetIndex,
   currentBadge,
   isSectionStart,
+  onQuickEdit,
   onSelectGroup,
   onRemoveSectionStart,
   onClose,
@@ -64,6 +67,23 @@ export function SectionContextMenu({
       style={{ left, top }}
       className="fixed z-50 w-52 bg-ink-950/95 backdrop-blur-md border border-ink-800 rounded-xl shadow-2xl p-1.5 text-xs select-none"
     >
+      {onQuickEdit && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              onQuickEdit()
+              onClose()
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-amber-300 hover:text-amber-200 hover:bg-ink-900 transition-colors cursor-pointer font-medium"
+          >
+            <Pencil size={12} />
+            <span>Quick Edit Lirik</span>
+          </button>
+          <div className="my-1 border-t border-ink-800/80" />
+        </>
+      )}
+
       <div className="px-2 py-1 text-[10px] font-bold text-ink-500 uppercase tracking-wider">
         Tentukan Seksi
       </div>

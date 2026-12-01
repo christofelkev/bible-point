@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
+import { resolveEffectiveTheme } from '../../store/utils'
 import { VerseStage } from '../stage/VerseStage'
 import type { ProjectionMode } from '../../types/projection'
 import type { VideoBackground } from '../../types/theme'
@@ -29,6 +30,8 @@ export function LivePreview() {
   const liveSlide = useAppStore((s) => s.liveSlide)
   const theme = useAppStore((s) => s.theme)
   const liveBackgroundOverride = useAppStore((s) => s.liveBackgroundOverride)
+  const activePlaylistId = useAppStore((s) => s.activePlaylistId)
+  const playlist = useAppStore((s) => s.playlist)
   const revision = useAppStore((s) => s.revision)
   const outputOpen = useAppStore((s) => s.outputOpen)
   const setMode = useAppStore((s) => s.setMode)
@@ -38,7 +41,14 @@ export function LivePreview() {
 
   const toggle = (target: ProjectionMode) => setMode(mode === target ? 'live' : target)
   const hasContent = liveVerses.length > 0 || liveSlide != null
-  const effectiveTheme = liveBackgroundOverride ? { ...theme, background: liveBackgroundOverride } : theme
+  const activePlaylistItem = activePlaylistId
+    ? playlist.find((item) => item.id === activePlaylistId)
+    : undefined
+  const effectiveTheme = resolveEffectiveTheme(
+    theme,
+    liveBackgroundOverride,
+    activePlaylistItem?.typographyOverride,
+  )
   const isVideoBackground = effectiveTheme.background.kind === 'video'
 
   return (
