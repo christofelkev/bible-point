@@ -1,7 +1,9 @@
-import { BookMarked, ChevronLeft, ChevronRight, ListPlus, Play, X, Loader2 } from 'lucide-react'
+import { useState } from 'react'
+import { BookMarked, ChevronLeft, ChevronRight, FileUp, ListPlus, Play, X, Loader2 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
 import { Button } from '../ui/controls'
+import { SideloadDialog } from './SideloadDialog'
 import type { SearchResult } from '../../types/bible'
 
 /**
@@ -35,20 +37,32 @@ export function VerseList() {
  */
 function NoTranslationInstalled() {
   const setPanelTab = useAppStore((s) => s.setPanelTab)
+  const isDesktop = useAppStore((s) => s.isDesktop)
+  const [sideloadOpen, setSideloadOpen] = useState(false)
 
   return (
     <div className="flex-1 grid place-items-center px-8 text-center">
-      <div className="max-w-[380px]">
+      <div className="max-w-[420px]">
         <BookMarked size={28} className="mx-auto text-ink-600 mb-4" />
         <h2 className="text-sm font-semibold text-white">Belum ada Alkitab terpasang</h2>
         <p className="mt-2 text-[12px] leading-relaxed text-ink-400">
-          Bible Point tidak membawa teks Alkitab bawaan. Pasang satu terjemahan
-          lewat Bible Manager — sekali unduh, setelah itu bisa dipakai tanpa internet.
+          Pilih terjemahan gratis resmi dari katalog atau pasang berkas Alkitab lokal Anda sendiri.
         </p>
-        <Button variant="brand" className="mt-4" onClick={() => setPanelTab('library')}>
-          <BookMarked size={13} /> Buka Bible Manager
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <Button variant="brand" onClick={() => setPanelTab('library')}>
+            <BookMarked size={13} /> Pilih Alkitab Gratis (Indonesia / KJV)
+          </Button>
+          {isDesktop && (
+            <Button variant="solid" onClick={() => setSideloadOpen(true)}>
+              <FileUp size={13} /> Pasang Berkas TB Lokal (Sideload)
+            </Button>
+          )}
+        </div>
       </div>
+
+      {isDesktop && sideloadOpen && (
+        <SideloadDialog initialPreset="tb" onClose={() => setSideloadOpen(false)} />
+      )}
     </div>
   )
 }

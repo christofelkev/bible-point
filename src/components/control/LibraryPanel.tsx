@@ -14,6 +14,26 @@ import { SideloadDialog } from './SideloadDialog'
  */
 const MAX_AVAILABLE_ROWS = 60
 
+/** Curated well-known `Redistributable=True` catalog IDs shown first when present. */
+const POPULAR_IDS = ['indayt', 'ind', 'indags', 'eng-kjv2006', 'engbsb', 'engwebp'] as const
+const POPULAR_ID_SET = new Set<string>(POPULAR_IDS)
+
+type LanguageFilter = 'all' | 'ind' | 'eng'
+
+const LANG_FILTERS: Array<{ id: LanguageFilter; label: string }> = [
+  { id: 'all', label: 'Semua' },
+  { id: 'ind', label: 'Indonesia' },
+  { id: 'eng', label: 'English' },
+]
+
+function matchesLang(t: Translation, filter: LanguageFilter): boolean {
+  if (filter === 'all') return true
+  const code = t.language.toLowerCase()
+  const name = t.languageName.toLowerCase()
+  if (filter === 'ind') return code === 'ind' || code === 'id' || name.includes('indonesian')
+  return code === 'eng' || code === 'en' || name === 'english'
+}
+
 const PHASE_LABEL: Record<InstallPhase, string> = {
   downloading: 'Mengunduh',
   extracting: 'Membuka arsip',
@@ -35,35 +55,72 @@ export function LibraryPanel() {
   const activeTranslationId = useAppStore((s) => s.activeTranslationId)
   const installProgress = useAppStore((s) => s.installProgress)
   const installError = useAppStore((s) => s.installError)
+  const setTranslation = useAppStore((s) => s.setTranslation)
   const installTranslation = useAppStore((s) => s.installTranslation)
   const uninstallTranslation = useAppStore((s) => s.uninstallTranslation)
   const dismissInstallError = useAppStore((s) => s.dismissInstallError)
 
   const isDesktop = useAppStore((s) => s.isDesktop)
   const [query, setQuery] = useState('')
+  const [langFilter, setLangFilter] = useState<LanguageFilter>('all')
   const [sideloadOpen, setSideloadOpen] = useState(false)
 
-  const { installed, available, totalAvailable } = useMemo(() => {
+  const { installed, popular, available, totalOther, totalMatched } = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    const matches = (t: Translation) =>
+    const matchesQuery = (t: Translation) =>
       needle === '' ||
       t.name.toLowerCase().includes(needle) ||
       t.abbrev.toLowerCase().includes(needle) ||
       t.languageName.toLowerCase().includes(needle) ||
       t.language.toLowerCase().includes(needle)
 
-    const installed = translations.filter((t) => t.installed && matches(t))
-    const allAvailable = translations.filter((t) => !t.installed && matches(t))
+    const installed = translations.filter((t) => t.installed && matchesQuery(t))
+    const matchingAvailable = translations.filter(
+      (t) => !t.installed && matchesQuery(t) && matchesLang(t, langFilter),
+    )
+
+    const popular = POPULAR_IDS
+      .map((id) => matchingAvailable.find((t) => t.id === id))
+      .filter((t): t is Translation => Boolean(t))
+
+    const otherAvailable = matchingAvailable.filter((t) => !POPULAR_ID_SET.has(t.id))
     return {
       installed,
-      available: allAvailable.slice(0, MAX_AVAILABLE_ROWS),
-      totalAvailable: allAvailable.length,
+      popular,
+      available: otherAvailable.slice(0, MAX_AVAILABLE_ROWS),
+      totalOther: otherAvailable.length,
+      totalMatched: matchingAvailable.length,
     }
-  }, [translations, query])
+  }, [translations, query, langFilter])
+
+  const renderAvailableRow = (t: Translation) => {
+    const progress = installProgress[t.id]
+    return (
+      <PackRow
+        key={t.id}
+        translation={t}
+        progress={progress?.percent}
+        phase={progress?.phase}
+        error={installError[t.id]}
+        onDismissError={() => dismissInstallError(t.id)}
+        action={
+          progress ? (
+            <span className="px-1 text-[10px] tabular-nums text-brand-400 whitespace-nowrap">
+              {PHASE_LABEL[progress.phase]} {progress.percent}%
+            </span>
+          ) : (
+            <Button size="sm" variant="solid" onClick={() => installTranslation(t.id)}>
+              <Download size={11} /> Unduh
+            </Button>
+          )
+        }
+      />
+    )
+  }
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      <div className="shrink-0 p-2 border-b border-ink-800">
+      <div className="shrink-0 p-2 space-y-2 border-b border-ink-800">
         <div className="relative h-8 flex items-center rounded-lg border border-ink-800 bg-ink-950 focus-within:border-ink-600">
           <Search size={13} className="absolute left-2.5 text-ink-400" />
           <input
@@ -81,6 +138,24 @@ export function LibraryPanel() {
             </button>
           )}
         </div>
+
+        <div className="flex items-center gap-1">
+          {LANG_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setLangFilter(f.id)}
+              className={clsx(
+                'px-2.5 h-6 rounded-full text-[11px] font-medium transition-colors',
+                langFilter === f.id
+                  ? 'bg-brand-500 text-ink-950 font-semibold'
+                  : 'bg-ink-950 text-ink-400 border border-ink-800 hover:text-white',
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
@@ -88,67 +163,65 @@ export function LibraryPanel() {
           {installed.length === 0 ? (
             <p className="px-1 py-2 text-[11px] leading-relaxed text-ink-400">
               Belum ada terjemahan terpasang. Pilih satu dari daftar di bawah,
-              lalu tekan Unduh. Setelah terpasang, aplikasi bekerja tanpa internet.
+              lalu tekan Unduh.
             </p>
           ) : (
-            installed.map((t) => (
-              <PackRow
-                key={t.id}
-                translation={t}
-                active={t.id === activeTranslationId}
-                error={installError[t.id]}
-                onDismissError={() => dismissInstallError(t.id)}
-                action={
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => uninstallTranslation(t.id)}
-                    title="Hapus terjemahan ini"
-                  >
-                    <Trash2 size={11} />
-                  </Button>
-                }
-              />
-            ))
+            installed.map((t) => {
+              const isActive = t.id === activeTranslationId
+              return (
+                <PackRow
+                  key={t.id}
+                  translation={t}
+                  active={isActive}
+                  error={installError[t.id]}
+                  onDismissError={() => dismissInstallError(t.id)}
+                  action={
+                    <div className="flex items-center gap-1">
+                      {!isActive && (
+                        <Button
+                          size="sm"
+                          variant="solid"
+                          onClick={() => setTranslation(t.id)}
+                          title="Jadikan terjemahan default"
+                        >
+                          Jadikan Default
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => uninstallTranslation(t.id)}
+                        title="Hapus terjemahan ini"
+                      >
+                        <Trash2 size={11} />
+                      </Button>
+                    </div>
+                  }
+                />
+              )
+            })
           )}
         </Group>
 
-        <Group title={`Tersedia (${totalAvailable})`}>
-          {available.map((t) => {
-            const progress = installProgress[t.id]
-            return (
-              <PackRow
-                key={t.id}
-                translation={t}
-                progress={progress?.percent}
-                phase={progress?.phase}
-                error={installError[t.id]}
-                onDismissError={() => dismissInstallError(t.id)}
-                action={
-                  progress ? (
-                    <span className="px-1 text-[10px] tabular-nums text-brand-400 whitespace-nowrap">
-                      {PHASE_LABEL[progress.phase]} {progress.percent}%
-                    </span>
-                  ) : (
-                    <Button size="sm" variant="solid" onClick={() => installTranslation(t.id)}>
-                      <Download size={11} /> Unduh
-                    </Button>
-                  )
-                }
-              />
-            )
-          })}
+        {popular.length > 0 && (
+          <Group title="Pilihan Umum (Gratis & Resmi)">
+            {popular.map(renderAvailableRow)}
+          </Group>
+        )}
 
-          {totalAvailable > available.length && (
+        <Group title={`Tersedia (${totalOther})`}>
+          {available.map(renderAvailableRow)}
+
+          {totalOther > available.length && (
             <p className="px-1 py-2 text-[11px] leading-relaxed text-ink-400">
-              Menampilkan {available.length} dari {totalAvailable} terjemahan.
+              Menampilkan {available.length} dari {totalOther} terjemahan.
               Ketik di kotak pencarian untuk mempersempit daftar.
             </p>
           )}
 
-          {totalAvailable === 0 && query && (
+          {totalMatched === 0 && (query || langFilter !== 'all') && (
             <p className="px-1 py-2 text-[11px] text-ink-400">
-              Tidak ada terjemahan yang cocok dengan "{query}".
+              Tidak ada terjemahan yang cocok{query ? ` dengan "${query}"` : ''}.
             </p>
           )}
         </Group>
