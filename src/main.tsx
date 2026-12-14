@@ -18,6 +18,7 @@ window.addEventListener('contextmenu', (e) => {
  * song editor, media bin, etc.).
  */
 const isOutput = window.location.hash.startsWith('#/output')
+const isStage = window.location.hash.startsWith('#/stage')
 
 const ControlWindow = lazy(() =>
   import('./routes/ControlWindow').then((m) => ({ default: m.ControlWindow })),
@@ -25,11 +26,14 @@ const ControlWindow = lazy(() =>
 const OutputWindow = lazy(() =>
   import('./routes/OutputWindow').then((m) => ({ default: m.OutputWindow })),
 )
+const StageWindow = lazy(() =>
+  import('./routes/StageWindow').then((m) => ({ default: m.StageWindow })),
+)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={<div className="bg-ink-950 w-screen h-screen" />}>
-      {isOutput ? <OutputWindow /> : <ControlWindow />}
+      {isOutput ? <OutputWindow /> : isStage ? <StageWindow /> : <ControlWindow />}
     </Suspense>
   </StrictMode>,
 )

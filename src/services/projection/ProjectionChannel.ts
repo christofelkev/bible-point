@@ -1,5 +1,30 @@
 import type { ProjectionState } from '../../types/projection'
 
+export type ProjectionControlCommand = 'next' | 'prev' | 'black' | 'clear'
+
+/** Maps presenter pointer / keyboard shortcuts in output windows to control commands. */
+export function mapPointerKeyToCommand(event: KeyboardEvent): ProjectionControlCommand | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null
+  if (
+    event.key === 'PageDown' ||
+    event.key === 'ArrowRight' ||
+    event.key === 'ArrowDown' ||
+    event.key === ' '
+  ) {
+    return 'next'
+  }
+  if (event.key === 'PageUp' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    return 'prev'
+  }
+  if (event.key === '.' || event.key === 'b' || event.key === 'B') {
+    return 'black'
+  }
+  if (event.key === 'c' || event.key === 'C') {
+    return 'clear'
+  }
+  return null
+}
+
 /**
  * One-way link from the control window to the output window.
  *
@@ -26,6 +51,12 @@ export interface ProjectionChannel {
 
   /** Register the responder for `requestSync`. Called by the control window. */
   onSyncRequest(handler: () => void): () => void
+
+  /** Forward pointer/navigation commands from output/stage windows back to ControlWindow. */
+  sendControlCommand?: (cmd: ProjectionControlCommand) => void
+
+  /** Listen for pointer/navigation commands sent from output/stage windows. */
+  onControlCommand?: (handler: (cmd: ProjectionControlCommand) => void) => () => void
 
   /** Release the underlying transport. */
   close(): void

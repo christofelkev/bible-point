@@ -15,7 +15,8 @@ import { songStore } from '../services/songs'
 import { DEFAULT_SONGS } from '../data/defaultSongs'
 import { presentationStore } from '../services/presentation'
 import { DEFAULT_SECTION_HOTKEYS } from '../data/songHotkeys'
-import { DEFAULT_PANEL_SIZES } from './types'
+import { DEFAULT_PANEL_SIZES, DEFAULT_PANEL_COLLAPSED } from './types'
+import { DEFAULT_STAGE_DISPLAY_CONFIG } from '../types/projection'
 import { cloneTheme, setIdCounter } from './utils'
 import type { Theme } from '../types/theme'
 
@@ -59,12 +60,22 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
         activeBookId: saved.activeBookId,
         activeChapter: saved.activeChapter,
         selectedMonitorId: saved.selectedMonitorId,
+        stageMonitorId: saved.stageMonitorId ?? null,
+        stageDisplay: {
+          ...DEFAULT_STAGE_DISPLAY_CONFIG,
+          ...(saved.stageDisplay ?? {}),
+        },
         workspaceMode: saved.workspaceMode ?? 'bible',
         mediaLibrary,
+        mediaFolders: saved.mediaFolders ?? [],
         sectionHotkeys: saved.sectionHotkeys ?? DEFAULT_SECTION_HOTKEYS,
         panelSizes: {
           ...DEFAULT_PANEL_SIZES,
           ...(saved.panelSizes ?? {}),
+        },
+        panelCollapsed: {
+          ...DEFAULT_PANEL_COLLAPSED,
+          ...(saved.panelCollapsed ?? {}),
         },
       })
 
@@ -94,10 +105,18 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
     // The output window may open at any time; answer its sync request with the
     // current snapshot so it never sits blank waiting for the next action.
     projectionChannel.onSyncRequest(() => get().publish())
+    projectionChannel.onControlCommand?.((cmd) => {
+      const { stepLive, setMode, mode } = get()
+      if (cmd === 'next') void stepLive(1)
+      else if (cmd === 'prev') void stepLive(-1)
+      else if (cmd === 'black') setMode(mode === 'black' ? 'live' : 'black')
+      else if (cmd === 'clear') setMode(mode === 'clear' ? 'live' : 'clear')
+    })
 
     // The window can also be closed from outside the app — the OS close button,
     // or the shell tearing it down. Trust the controller, not our own flag.
     outputWindow.onClosed(() => set({ outputOpen: false }))
+    outputWindow.onStageClosed?.(() => set({ stageOpen: false }))
 
     await get().refreshMonitors()
 

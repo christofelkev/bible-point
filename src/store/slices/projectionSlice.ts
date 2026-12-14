@@ -1,10 +1,29 @@
 import type { StateCreator } from 'zustand'
 import type { AppState, ProjectionSlice, PlaylistItem, PlaylistTypographyOverride } from '../types'
-import type { ProjectionState } from '../../types/projection'
+import { DEFAULT_STAGE_DISPLAY_CONFIG, type ProjectionSlide, type ProjectionState } from '../../types/projection'
 import { formatRange } from '../../types/bible'
 import { projectionChannel, outputWindow, defaultMonitor } from '../../services/projection'
 import { isTauri } from '../../services/platform'
 import { nextId, cloneTheme, resolveEffectiveTheme } from '../utils'
+
+function resolveWorkspaceSlides(state: AppState): ProjectionSlide[] {
+  if (state.presentationSubTab === 'presentations') {
+    const deck =
+      state.presentations.find((d) => d.id === state.activeDeckId) ?? state.presentations[0]
+    if (!deck) return []
+    return deck.slides.map((s, idx) => ({
+      kind: 'presentation',
+      lines: [],
+      imageUrl: s.imageUrl,
+      imagePath: s.imagePath,
+      badge: s.badge ?? `Slide ${idx + 1}`,
+      reference: deck.title,
+      slideProgress: `${idx + 1} / ${deck.slides.length}`,
+    }))
+  }
+  const activeSong = state.songs.find((s) => s.id === state.activeSongId) ?? state.songs[0]
+  return activeSong?.slides ?? []
+}
 
 export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSlice> = (set, get) => ({
   mode: 'logo',
@@ -15,9 +34,12 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   liveBackgroundOverride: null,
   revision: 0,
   outputOpen: false,
+  stageOpen: false,
   isDesktop: isTauri(),
   monitors: [],
   selectedMonitorId: null,
+  stageMonitorId: null,
+  stageDisplay: { ...DEFAULT_STAGE_DISPLAY_CONFIG },
 
   playlist: [],
   activePlaylistId: null,
@@ -66,30 +88,12 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   },
 
   jumpToSlideIndex(index) {
-    const { liveSongSlides, songs, activeSongId, presentations, activeDeckId, presentationSubTab } = get()
-    let slides = liveSongSlides
-    if (slides.length === 0) {
-      if (presentationSubTab === 'presentations') {
-        const deck = presentations.find((d) => d.id === activeDeckId)
-        if (deck) {
-          slides = deck.slides.map((s, idx) => ({
-            kind: 'presentation',
-            lines: [],
-            imageUrl: s.imageUrl,
-            imagePath: s.imagePath,
-            badge: s.badge ?? `Slide ${idx + 1}`,
-            reference: deck.title,
-            slideProgress: `${idx + 1} / ${deck.slides.length}`,
-          }))
-        }
-      } else {
-        const activeSong = songs.find((s) => s.id === activeSongId)
-        slides = activeSong?.slides ?? []
-      }
-    }
-    if (index >= 0 && index < slides.length) {
-      get().goLiveSlide(slides[index], slides, index)
-    }
+    const state = get()
+    const slides =
+      state.liveSongSlides.length > 0 ? state.liveSongSlides : resolveWorkspaceSlides(state)
+    if (slides.length === 0 || index < 0) return
+    const clampedIndex = Math.min(index, slides.length - 1)
+    get().goLiveSlide(slides[clampedIndex], slides, clampedIndex)
   },
 
   jumpToSection(query) {
@@ -109,7 +113,15 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   },
 
   async stepLive(delta) {
-    const { liveSlide, liveSongSlides, activeLiveSlideIndex, liveVerses, chapterVerses } = get()
+    const state = get()
+    const {
+      liveSlide,
+      liveSongSlides,
+      activeLiveSlideIndex,
+      liveVerses,
+      chapterVerses,
+      workspaceMode,
+    } = state
 
     // 1. If currently projecting a song or presentation slide, step within the slides
     if (liveSlide != null && liveSongSlides.length > 0) {
@@ -125,6 +137,16 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
         get().publish()
       }
       return
+    }
+
+    // 1b. In Live workspace with no slide projected yet, start the active deck/song on pointer click
+    if (workspaceMode === 'live' && (liveSlide == null || liveSongSlides.length === 0)) {
+      const slides = resolveWorkspaceSlides(state)
+      if (slides.length > 0) {
+        const startIndex = delta < 0 ? slides.length - 1 : 0
+        get().goLiveSlide(slides[startIndex], slides, startIndex)
+        return
+      }
     }
 
     // 2. Otherwise step through Bible verses
@@ -168,14 +190,28 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
     // Keep the operator's choice if that display is still attached; otherwise
     // fall back to the projector guess so unplugging a screen is not fatal.
     const stillPresent = selected != null && monitors.some((m) => m.id === selected)
+    const nextSelected = stillPresent ? selected : defaultMonitor(monitors)?.id ?? null
+
+    const selectedStage = get().stageMonitorId
+    const stageStillPresent = selectedStage != null && monitors.some((m) => m.id === selectedStage)
+    const fallbackStage =
+      monitors.find((m) => !m.isPrimary && m.id !== nextSelected) ??
+      defaultMonitor(monitors) ??
+      null
+
     set({
       monitors,
-      selectedMonitorId: stillPresent ? selected : defaultMonitor(monitors)?.id ?? null,
+      selectedMonitorId: nextSelected,
+      stageMonitorId: stageStillPresent ? selectedStage : fallbackStage?.id ?? null,
     })
   },
 
   setSelectedMonitor(id) {
     set({ selectedMonitorId: id })
+  },
+
+  setStageMonitor(id) {
+    set({ stageMonitorId: id })
   },
 
   async openOutput() {
@@ -190,31 +226,77 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
     set({ outputOpen: false })
   },
 
+  async openStage() {
+    await get().refreshMonitors()
+    const opened = await outputWindow.openStage(get().stageMonitorId ?? undefined)
+    set({ stageOpen: opened })
+    if (opened) get().publish()
+  },
+
+  async closeStage() {
+    await outputWindow.closeStage()
+    set({ stageOpen: false })
+  },
+
+  patchStageDisplay(patch) {
+    set({ stageDisplay: { ...get().stageDisplay, ...patch } })
+    get().publish()
+  },
+
   publish() {
     const {
       mode,
       liveVerses,
       liveSlide,
+      liveSongSlides,
+      activeLiveSlideIndex,
+      chapterVerses,
       theme,
       liveBackgroundOverride,
       playlist,
       activePlaylistId,
+      songs,
+      activeSongId,
+      stageDisplay,
       revision,
     } = get()
     const activeItem = activePlaylistId
       ? playlist.find((item) => item.id === activePlaylistId)
       : undefined
+    const activeSongOverride =
+      !activeItem && liveSlide?.kind === 'song' && activeSongId
+        ? songs.find((s) => s.id === activeSongId)?.typographyOverride
+        : undefined
     const activeTheme = resolveEffectiveTheme(
       theme,
       liveBackgroundOverride,
-      activeItem?.typographyOverride,
+      activeItem?.typographyOverride ?? activeSongOverride,
     )
+
+    let nextSlide: ProjectionSlide | null = null
+    let nextLabel: string | undefined
+
+    if (liveSlide && liveSongSlides.length > 0 && activeLiveSlideIndex >= 0) {
+      const nextIdx = activeLiveSlideIndex + 1
+      if (nextIdx < liveSongSlides.length) {
+        nextSlide = liveSongSlides[nextIdx]
+      }
+    } else if (!liveSlide && liveVerses.length > 0) {
+      const lastVerse = liveVerses[liveVerses.length - 1]
+      const nextVerse = chapterVerses.find((v) => v.verse === lastVerse.verse + 1)
+      if (nextVerse) {
+        nextLabel = `${nextVerse.bookName} ${nextVerse.chapter}:${nextVerse.verse} — ${nextVerse.text}`
+      }
+    }
 
     const snapshot: ProjectionState = {
       mode,
       verses: liveVerses,
       slide: liveSlide,
+      nextSlide,
+      nextLabel,
       theme: activeTheme,
+      stageDisplay,
       revision,
     }
     projectionChannel.publish(snapshot)
@@ -247,6 +329,7 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
       slides: song.slides,
       themeId: state.activeThemeId,
       backgroundOverride: state.liveBackgroundOverride ?? undefined,
+      ...(song.typographyOverride ? { typographyOverride: { ...song.typographyOverride } } : {}),
     }
     set({ playlist: [...state.playlist, item], panelTab: 'playlist' })
   },
@@ -376,7 +459,15 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   },
 
   syncSongChanges(song, prevSlides) {
-    const { playlist, activePlaylistId, mode, liveSlide, liveSongSlides, activeLiveSlideIndex } = get()
+    const {
+      playlist,
+      activePlaylistId,
+      activeSongId,
+      mode,
+      liveSlide,
+      liveSongSlides,
+      activeLiveSlideIndex,
+    } = get()
     let playlistChanged = false
     const nextPlaylist = playlist.map((item) => {
       if (item.songId !== song.id) return item
@@ -402,9 +493,10 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
     )
     const workspaceSlidesMatch = Boolean(
       !activePlaylistId &&
-        prevSlides &&
-        liveSongSlides.length === prevSlides.length &&
-        liveSongSlides.every((s, i) => s.lines.join('\n') === prevSlides[i]?.lines.join('\n')),
+        (activeSongId === song.id ||
+          (prevSlides &&
+            liveSongSlides.length === prevSlides.length &&
+            liveSongSlides.every((s, i) => s.lines.join('\n') === prevSlides[i]?.lines.join('\n')))),
     )
 
     if (activeItemMatches || workspaceSlidesMatch) {
@@ -420,9 +512,80 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
         activeLiveSlideIndex: idx,
         ...(activeSlideChanged ? { revision: get().revision + 1 } : {}),
       })
-      if (activeSlideChanged) {
-        get().publish()
+      get().publish()
+    }
+  },
+
+  syncDeckChanges(deck) {
+    const {
+      playlist,
+      activePlaylistId,
+      activeDeckId,
+      mode,
+      liveSlide,
+      activeLiveSlideIndex,
+    } = get()
+
+    const mappedSlides: ProjectionSlide[] = deck.slides.map((s, idx) => ({
+      kind: 'presentation',
+      lines: [],
+      imageUrl: s.imageUrl,
+      imagePath: s.imagePath,
+      badge: s.badge ?? `Slide ${idx + 1}`,
+      reference: deck.title,
+      slideProgress: `${idx + 1} / ${deck.slides.length}`,
+    }))
+
+    let playlistChanged = false
+    const nextPlaylist = playlist.map((item) => {
+      if (item.deckId !== deck.id) return item
+      playlistChanged = true
+      return {
+        ...item,
+        label: deck.title,
+        artist: `${deck.sourceType.toUpperCase()} · ${deck.slideCount} Slide`,
+        slides: mappedSlides,
       }
+    })
+
+    if (playlistChanged) {
+      set({ playlist: nextPlaylist })
+    }
+
+    const isPresentationLive = mode === 'live' && liveSlide?.kind === 'presentation'
+    if (!isPresentationLive) return
+
+    const activeItemMatches = Boolean(
+      activePlaylistId &&
+        nextPlaylist.some((item) => item.id === activePlaylistId && item.deckId === deck.id),
+    )
+    const workspaceDeckMatches = Boolean(!activePlaylistId && activeDeckId === deck.id)
+
+    if (activeItemMatches || workspaceDeckMatches) {
+      if (mappedSlides.length === 0) {
+        set({
+          liveSongSlides: [],
+          liveSlide: null,
+          activeLiveSlideIndex: -1,
+          revision: get().revision + 1,
+        })
+        get().publish()
+        return
+      }
+
+      const idx = Math.min(Math.max(0, activeLiveSlideIndex), mappedSlides.length - 1)
+      const nextSlide = mappedSlides[idx]
+      const activeSlideChanged =
+        nextSlide.imageUrl !== liveSlide.imageUrl ||
+        nextSlide.badge !== liveSlide.badge
+
+      set({
+        liveSongSlides: mappedSlides,
+        liveSlide: nextSlide,
+        activeLiveSlideIndex: idx,
+        ...(activeSlideChanged ? { revision: get().revision + 1 } : {}),
+      })
+      get().publish()
     }
   },
 

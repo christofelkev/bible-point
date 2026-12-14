@@ -1,8 +1,9 @@
 import type { ProjectionState } from '../../types/projection'
-import type { ProjectionChannel } from './ProjectionChannel'
+import type { ProjectionChannel, ProjectionControlCommand } from './ProjectionChannel'
 
 const STATE_EVENT = 'bible-point://state'
 const SYNC_EVENT = 'bible-point://sync-request'
+const CONTROL_EVENT = 'bible-point://control-command'
 
 /**
  * Desktop transport built on Tauri's event bus.
@@ -17,8 +18,10 @@ const SYNC_EVENT = 'bible-point://sync-request'
 export class TauriEventTransport implements ProjectionChannel {
   private stateHandlers = new Set<(state: ProjectionState) => void>()
   private syncHandlers = new Set<() => void>()
+  private controlHandlers = new Set<(cmd: ProjectionControlCommand) => void>()
   private stateListener: Promise<() => void> | null = null
   private syncListener: Promise<() => void> | null = null
+  private controlListener: Promise<() => void> | null = null
 
   publish(state: ProjectionState): void {
     void this.emit(STATE_EVENT, state)
@@ -40,13 +43,26 @@ export class TauriEventTransport implements ProjectionChannel {
     return () => this.syncHandlers.delete(handler)
   }
 
+  sendControlCommand(cmd: ProjectionControlCommand): void {
+    void this.emit(CONTROL_EVENT, cmd)
+  }
+
+  onControlCommand(handler: (cmd: ProjectionControlCommand) => void): () => void {
+    this.controlHandlers.add(handler)
+    this.ensureControlListener()
+    return () => this.controlHandlers.delete(handler)
+  }
+
   close(): void {
     this.stateHandlers.clear()
     this.syncHandlers.clear()
+    this.controlHandlers.clear()
     void this.stateListener?.then((un) => un())
     void this.syncListener?.then((un) => un())
+    void this.controlListener?.then((un) => un())
     this.stateListener = null
     this.syncListener = null
+    this.controlListener = null
   }
 
   private async emit(event: string, payload: unknown): Promise<void> {
@@ -68,6 +84,15 @@ export class TauriEventTransport implements ProjectionChannel {
     this.syncListener = import('@tauri-apps/api/event').then(({ listen }) =>
       listen(SYNC_EVENT, () => {
         this.syncHandlers.forEach((h) => h())
+      }),
+    )
+  }
+
+  private ensureControlListener(): void {
+    if (this.controlListener) return
+    this.controlListener = import('@tauri-apps/api/event').then(({ listen }) =>
+      listen<ProjectionControlCommand>(CONTROL_EVENT, (event) => {
+        this.controlHandlers.forEach((h) => h(event.payload))
       }),
     )
   }

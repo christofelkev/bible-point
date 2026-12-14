@@ -4,7 +4,8 @@
   "description": "Permissions shared by the control window and the projection output window.",
   "windows": [
     "main",
-    "output"
+    "output",
+    "stage"
   ],
   "permissions": [
     "core:default",

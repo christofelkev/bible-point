@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ProjectionState } from '../types/projection'
 import { projectionChannel } from '../services/projection'
+import { mapPointerKeyToCommand } from '../services/projection/ProjectionChannel'
 import { VerseStage } from '../components/stage/VerseStage'
 import { BUILTIN_THEMES } from '../data/presets'
 import { isTauri } from '../services/platform'
@@ -39,6 +40,17 @@ export function OutputWindow() {
 
   useEffect(() => {
     document.title = 'Bible Point — Output'
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const cmd = mapPointerKeyToCommand(event)
+      if (!cmd) return
+      event.preventDefault()
+      projectionChannel.sendControlCommand?.(cmd)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
   return (

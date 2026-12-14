@@ -32,6 +32,8 @@ export function LivePreview() {
   const liveBackgroundOverride = useAppStore((s) => s.liveBackgroundOverride)
   const activePlaylistId = useAppStore((s) => s.activePlaylistId)
   const playlist = useAppStore((s) => s.playlist)
+  const songs = useAppStore((s) => s.songs)
+  const activeSongId = useAppStore((s) => s.activeSongId)
   const revision = useAppStore((s) => s.revision)
   const outputOpen = useAppStore((s) => s.outputOpen)
   const setMode = useAppStore((s) => s.setMode)
@@ -44,10 +46,14 @@ export function LivePreview() {
   const activePlaylistItem = activePlaylistId
     ? playlist.find((item) => item.id === activePlaylistId)
     : undefined
+  const activeSong =
+    !activePlaylistItem && liveSlide?.kind === 'song' && activeSongId
+      ? songs.find((s) => s.id === activeSongId)
+      : undefined
   const effectiveTheme = resolveEffectiveTheme(
     theme,
     liveBackgroundOverride,
-    activePlaylistItem?.typographyOverride,
+    activePlaylistItem?.typographyOverride ?? activeSong?.typographyOverride,
   )
   const isVideoBackground = effectiveTheme.background.kind === 'video'
 

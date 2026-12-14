@@ -203,6 +203,15 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
   const textBox = layout.textBox
   const textScale = layout.textScale ?? 1
   const textBoxBackground = layout.textBoxBackground
+  const slideScale = Math.min(1, Math.max(0.5, layout.slideScale ?? 1))
+  const slideBoxStyle: React.CSSProperties = layout.mediaBox
+    ? {
+        left: `${layout.mediaBox.x}%`,
+        top: `${layout.mediaBox.y}%`,
+        width: `${layout.mediaBox.width}%`,
+        height: `${layout.mediaBox.height}%`,
+      }
+    : { inset: 0 }
 
   const referenceBlock = showReference && (
     <div
@@ -273,16 +282,20 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
         />
       )}
 
-      {/* 1. Fullscreen Presentation Slide Image (100% Edge-to-Edge without padding or metadata) */}
+      {/* 1. Presentation Slide Image (respects mediaBox & slideScale with zero cropping) */}
       {mode === 'live' && isImageSlide && (
         <div
-          className="absolute inset-0 flex items-center justify-center overflow-hidden"
-          style={enterStyle}
+          className="absolute flex items-center justify-center overflow-hidden"
+          style={{ ...slideBoxStyle, ...enterStyle }}
         >
           <img
             src={slide!.imageUrl}
             alt=""
-            className="w-full h-full object-contain select-none pointer-events-none"
+            className="object-contain select-none pointer-events-none"
+            style={{
+              width: `${slideScale * 100}%`,
+              height: `${slideScale * 100}%`,
+            }}
           />
         </div>
       )}

@@ -521,6 +521,16 @@ export function DesignPanel() {
             onChange={(pct) => patchLayout({ textScale: pct / 100 })}
           />
         </Field>
+        <Field label="Scale Slide PDF" hint="anti-crop tepi">
+          <Slider
+            value={Math.round((layout.slideScale ?? 1) * 100)}
+            min={80}
+            max={100}
+            step={1}
+            suffix="%"
+            onChange={(pct) => patchLayout({ slideScale: pct / 100 })}
+          />
+        </Field>
 
         <Button
           variant="solid"

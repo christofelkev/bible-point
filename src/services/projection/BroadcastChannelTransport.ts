@@ -1,11 +1,12 @@
 import type { ProjectionState } from '../../types/projection'
-import type { ProjectionChannel } from './ProjectionChannel'
+import type { ProjectionChannel, ProjectionControlCommand } from './ProjectionChannel'
 
 const CHANNEL_NAME = 'bible-point/projection'
 
 type Envelope =
   | { type: 'state'; payload: ProjectionState }
   | { type: 'sync-request' }
+  | { type: 'control-command'; cmd: ProjectionControlCommand }
 
 /**
  * Browser-native implementation backed by BroadcastChannel.
@@ -19,6 +20,7 @@ export class BroadcastChannelTransport implements ProjectionChannel {
   private channel = new BroadcastChannel(CHANNEL_NAME)
   private stateHandlers = new Set<(state: ProjectionState) => void>()
   private syncHandlers = new Set<() => void>()
+  private controlHandlers = new Set<(cmd: ProjectionControlCommand) => void>()
 
   constructor() {
     this.channel.onmessage = (event: MessageEvent<Envelope>) => {
@@ -27,6 +29,8 @@ export class BroadcastChannelTransport implements ProjectionChannel {
         this.stateHandlers.forEach((h) => h(message.payload))
       } else if (message?.type === 'sync-request') {
         this.syncHandlers.forEach((h) => h())
+      } else if (message?.type === 'control-command') {
+        this.controlHandlers.forEach((h) => h(message.cmd))
       }
     }
   }
@@ -49,9 +53,19 @@ export class BroadcastChannelTransport implements ProjectionChannel {
     return () => this.syncHandlers.delete(handler)
   }
 
+  sendControlCommand(cmd: ProjectionControlCommand): void {
+    this.channel.postMessage({ type: 'control-command', cmd } satisfies Envelope)
+  }
+
+  onControlCommand(handler: (cmd: ProjectionControlCommand) => void): () => void {
+    this.controlHandlers.add(handler)
+    return () => this.controlHandlers.delete(handler)
+  }
+
   close(): void {
     this.stateHandlers.clear()
     this.syncHandlers.clear()
+    this.controlHandlers.clear()
     this.channel.close()
   }
 }
