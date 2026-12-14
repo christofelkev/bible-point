@@ -16,12 +16,13 @@ use tauri::{AppHandle, Manager, State, WindowEvent};
 
 use model::{BookSummary, Translation, Verse};
 
-/// Label of the projection window created by the frontend.
+/// Label of the projection windows created by the frontend.
 ///
-/// Kept in sync with `OUTPUT_WINDOW_LABEL` in
+/// Kept in sync with `OUTPUT_WINDOW_LABEL` / `STAGE_WINDOW_LABEL` in
 /// `src/services/projection/outputWindow.ts` and with the capability list in
 /// `capabilities/default.json`.
 const OUTPUT_LABEL: &str = "output";
+const STAGE_LABEL: &str = "stage";
 
 /// Guards the single SQLite connection shared by every command.
 struct Db(Mutex<Connection>);
@@ -206,6 +207,16 @@ fn delete_presentation_deck(app: AppHandle, deck_id: String) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn delete_presentation_slide(
+    app: AppHandle,
+    deck_id: String,
+    slide_path: String,
+) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    presentations::delete_slide(&dir, &deck_id, &slide_path)
+}
+
+#[tauri::command]
 fn convert_pptx_slides(
     app: AppHandle,
     pptx_path: String,
@@ -230,6 +241,16 @@ fn import_asset(
     let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let path = media::import_asset(&media::dir(&root, kind), kind, &file_name, &bytes)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn scan_media_folder(
+    app: AppHandle,
+    folder_path: String,
+) -> Result<Vec<media::ScannedMediaEntry>, String> {
+    let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let media_dir = media::dir(&root, media::AssetKind::Background);
+    media::scan_and_import_folder(&media_dir, std::path::Path::new(&folder_path), 96 * 1024 * 1024)
 }
 
 /// Deletes stored backgrounds and fonts that no theme references any more.
@@ -369,8 +390,10 @@ pub fn run() {
             // operator then has no UI left to dismiss.
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed = event {
-                    if let Some(output) = window.app_handle().get_webview_window(OUTPUT_LABEL) {
-                        let _ = output.close();
+                    for label in [OUTPUT_LABEL, STAGE_LABEL] {
+                        if let Some(child) = window.app_handle().get_webview_window(label) {
+                            let _ = child.close();
+                        }
                     }
                 }
             }
@@ -393,8 +416,10 @@ pub fn run() {
             save_presentations,
             save_presentation_slide,
             delete_presentation_deck,
+            delete_presentation_slide,
             convert_pptx_slides,
             import_asset,
+            scan_media_folder,
             prune_assets,
             sideload_translation,
             write_text_file,
