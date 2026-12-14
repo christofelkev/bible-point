@@ -34,6 +34,9 @@ function snapshot(state: ReturnType<typeof useAppStore.getState>): PersistedSett
     sectionHotkeys: state.sectionHotkeys,
     panelSizes: state.panelSizes,
     panelCollapsed: state.panelCollapsed,
+    uiZoom: state.uiZoom,
+    startFullscreen: state.startFullscreen,
+    showSafeArea: state.showSafeArea,
   }
 }
 

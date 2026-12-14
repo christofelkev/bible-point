@@ -46,6 +46,9 @@ export interface PersistedSettings {
     right?: boolean
     bottom?: boolean
   }
+  uiZoom?: number
+  startFullscreen?: boolean
+  showSafeArea?: boolean
 }
 
 export interface SettingsStore {

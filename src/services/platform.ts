@@ -56,3 +56,59 @@ export async function toggleAppFullscreen(): Promise<boolean> {
   return false
 }
 
+export const MIN_UI_ZOOM = 0.75
+export const MAX_UI_ZOOM = 1.5
+
+export function clampUiZoom(zoom: number): number {
+  const safe = Number.isFinite(zoom) ? zoom : 1
+  return Math.round(Math.max(MIN_UI_ZOOM, Math.min(MAX_UI_ZOOM, safe)) * 100) / 100
+}
+
+/**
+ * Sets application fullscreen state explicitly (no toggle).
+ */
+export async function setAppFullscreen(fullscreen: boolean): Promise<void> {
+  if (isTauri()) {
+    try {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window')
+      await getCurrentWindow().setFullscreen(fullscreen)
+    } catch {
+      // Ignore if window handle is unavailable during teardown
+    }
+    return
+  }
+
+  try {
+    if (typeof document !== 'undefined') {
+      if (fullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen()
+      } else if (!fullscreen && document.fullscreenElement) {
+        await document.exitFullscreen()
+      }
+    }
+  } catch {
+    // Browser blocks programmatic fullscreen without user gesture
+  }
+}
+
+/**
+ * Applies zoom only to the current control window/webview.
+ * Never call this from output or stage routes.
+ */
+export async function setAppUiZoom(zoom: number): Promise<void> {
+  const clamped = clampUiZoom(zoom)
+  if (isTauri()) {
+    try {
+      const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+      await getCurrentWebview().setZoom(clamped)
+      return
+    } catch {
+      // Fall back to CSS zoom if webview zoom fails
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.zoom = clamped === 1 ? '' : String(clamped)
+  }
+}
+

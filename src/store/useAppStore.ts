@@ -18,6 +18,7 @@ import { DEFAULT_SECTION_HOTKEYS } from '../data/songHotkeys'
 import { DEFAULT_PANEL_SIZES, DEFAULT_PANEL_COLLAPSED } from './types'
 import { DEFAULT_STAGE_DISPLAY_CONFIG } from '../types/projection'
 import { cloneTheme, setIdCounter } from './utils'
+import { clampUiZoom, isTauri, setAppFullscreen, setAppUiZoom } from '../services/platform'
 import type { Theme } from '../types/theme'
 
 export * from './types'
@@ -77,7 +78,18 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
           ...DEFAULT_PANEL_COLLAPSED,
           ...(saved.panelCollapsed ?? {}),
         },
+        uiZoom: clampUiZoom(saved.uiZoom ?? 1),
+        startFullscreen: saved.startFullscreen ?? true,
+        showSafeArea: saved.showSafeArea ?? true,
       })
+
+      const restoredZoom = clampUiZoom(saved.uiZoom ?? 1)
+      if (restoredZoom !== 1) {
+        void setAppUiZoom(restoredZoom)
+      }
+      if (isTauri() && saved.startFullscreen === false) {
+        void setAppFullscreen(false)
+      }
 
       // Playlist ids must not collide with ids minted later this session.
       setIdCounter(saved.playlist.length)

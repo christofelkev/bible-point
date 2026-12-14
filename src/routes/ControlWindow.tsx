@@ -109,9 +109,40 @@ function useProjectionShortcuts() {
   const jumpToSlideIndex = useAppStore((s) => s.jumpToSlideIndex)
   const jumpToSection = useAppStore((s) => s.jumpToSection)
   const togglePanelCollapse = useAppStore((s) => s.togglePanelCollapse)
+  const adjustUiZoom = useAppStore((s) => s.adjustUiZoom)
+  const setUiZoom = useAppStore((s) => s.setUiZoom)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // Browser-style UI zoom shortcuts work everywhere cleanly
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        if (
+          event.key === '+' ||
+          event.key === '=' ||
+          event.code === 'Equal' ||
+          event.code === 'NumpadAdd'
+        ) {
+          event.preventDefault()
+          adjustUiZoom(0.1)
+          return
+        }
+        if (
+          event.key === '-' ||
+          event.key === '_' ||
+          event.code === 'Minus' ||
+          event.code === 'NumpadSubtract'
+        ) {
+          event.preventDefault()
+          adjustUiZoom(-0.1)
+          return
+        }
+        if (event.key === '0' || event.code === 'Digit0' || event.code === 'Numpad0') {
+          event.preventDefault()
+          setUiZoom(1)
+          return
+        }
+      }
+
       const target = event.target as HTMLElement | null
       const typing =
         target instanceof HTMLInputElement ||
@@ -247,6 +278,10 @@ function useProjectionShortcuts() {
           }
           break
         case 'Escape':
+          if (document.querySelector('[aria-modal="true"]')) break
+          event.preventDefault()
+          setMode('logo')
+          break
         case 'F3':
           event.preventDefault()
           setMode('logo')
@@ -256,5 +291,15 @@ function useProjectionShortcuts() {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [stepLive, setMode, goLive, setWorkspaceMode, jumpToSlideIndex, jumpToSection, togglePanelCollapse])
+  }, [
+    stepLive,
+    setMode,
+    goLive,
+    setWorkspaceMode,
+    jumpToSlideIndex,
+    jumpToSection,
+    togglePanelCollapse,
+    adjustUiZoom,
+    setUiZoom,
+  ])
 }

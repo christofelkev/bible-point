@@ -272,7 +272,14 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
         background={theme.background}
         overlay={theme.overlay}
         layout={layout}
-        isPreview={showSafeArea}
+        isPreview={
+          showSafeArea ||
+          !(
+            typeof window !== 'undefined' &&
+            (window.location.hash.startsWith('#/output') ||
+              window.location.hash.startsWith('#/stage'))
+          )
+        }
       />
 
       {showSafeArea && (

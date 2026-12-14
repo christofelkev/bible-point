@@ -218,6 +218,9 @@ export interface LayoutSlice {
   panelTab: PanelTab
   panelSizes: PanelSizes
   panelCollapsed: PanelCollapsed
+  uiZoom: number
+  startFullscreen: boolean
+  showSafeArea: boolean
 
   setWorkspaceMode: (mode: AppWorkspaceMode) => void
   setPresentationSubTab: (tab: 'songs' | 'presentations') => void
@@ -225,9 +228,14 @@ export interface LayoutSlice {
   setPanelSize: (panel: 'left' | 'right' | 'bottom', size: number) => void
   adjustPanelSize: (panel: 'left' | 'right' | 'bottom', delta: number) => void
   resetPanelSize: (panel: 'left' | 'right' | 'bottom') => void
+  resetAllPanels: () => void
   togglePanelCollapse: (panel: 'left' | 'right' | 'bottom') => void
   setPanelCollapsed: (panel: 'left' | 'right' | 'bottom', collapsed: boolean) => void
   clampPanelsToViewport: (viewportWidth: number) => void
+  setUiZoom: (zoom: number) => void
+  adjustUiZoom: (delta: number) => void
+  setStartFullscreen: (enabled: boolean) => void
+  setShowSafeArea: (visible: boolean) => void
 }
 
 export type AppState = BibleSlice &

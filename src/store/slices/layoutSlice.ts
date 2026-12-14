@@ -6,6 +6,7 @@ import {
   MIN_CENTER_WIDTH,
   PANEL_CONSTRAINTS,
 } from '../types'
+import { clampUiZoom, setAppFullscreen, setAppUiZoom } from '../../services/platform'
 
 type PanelKey = 'left' | 'right' | 'bottom'
 
@@ -86,6 +87,9 @@ export const createLayoutSlice: StateCreator<AppState, [], [], LayoutSlice> = (s
     panelTab: 'design',
     panelSizes: { ...DEFAULT_PANEL_SIZES },
     panelCollapsed: { ...DEFAULT_PANEL_COLLAPSED },
+    uiZoom: 1,
+    startFullscreen: true,
+    showSafeArea: true,
 
     setWorkspaceMode(mode) {
       set({ workspaceMode: mode })
@@ -209,6 +213,17 @@ export const createLayoutSlice: StateCreator<AppState, [], [], LayoutSlice> = (s
       })
     },
 
+    resetAllPanels() {
+      dragState.left.virtual = null
+      dragState.right.virtual = null
+      dragState.bottom.virtual = null
+      const collapsed = { ...DEFAULT_PANEL_COLLAPSED }
+      set({
+        panelCollapsed: collapsed,
+        panelSizes: clampSideSizesToViewport({ ...DEFAULT_PANEL_SIZES }, collapsed, getViewportWidth()),
+      })
+    },
+
     togglePanelCollapse(panel) {
       get().setPanelCollapsed(panel, !get().panelCollapsed[panel])
     },
@@ -231,6 +246,25 @@ export const createLayoutSlice: StateCreator<AppState, [], [], LayoutSlice> = (s
       if (next.left !== panelSizes.left || next.right !== panelSizes.right) {
         set({ panelSizes: next })
       }
+    },
+
+    setUiZoom(zoom) {
+      const next = clampUiZoom(zoom)
+      set({ uiZoom: next })
+      void setAppUiZoom(next)
+    },
+
+    adjustUiZoom(delta) {
+      get().setUiZoom(get().uiZoom + delta)
+    },
+
+    setStartFullscreen(enabled) {
+      set({ startFullscreen: enabled })
+      void setAppFullscreen(enabled)
+    },
+
+    setShowSafeArea(visible) {
+      set({ showSafeArea: visible })
     },
   }
 }

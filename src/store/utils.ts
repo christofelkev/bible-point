@@ -50,28 +50,12 @@ export function resolveEffectiveTheme(
     }
 
     const preset = typographyOverride.placementPreset
-    if (preset === 'top') {
+    if (preset === 'top' || preset === 'middle' || preset === 'bottom') {
       mergedLayout = {
         ...mergedLayout,
-        verticalAlign: 'top',
-        textBox: { x: 3, y: 3, width: 94, height: 28 },
-        textBoxBackground: mergedLayout.textBoxBackground ?? 'rgba(0, 0, 0, 0.58)',
-        padding: Math.min(mergedLayout.padding, 4),
-      }
-    } else if (preset === 'bottom') {
-      mergedLayout = {
-        ...mergedLayout,
-        verticalAlign: 'bottom',
-        textBox: { x: 3, y: 71, width: 94, height: 26 },
-        textBoxBackground: mergedLayout.textBoxBackground ?? 'rgba(0, 0, 0, 0.68)',
-        padding: Math.min(mergedLayout.padding, 4),
-      }
-    } else if (preset === 'middle') {
-      mergedLayout = {
-        ...mergedLayout,
-        verticalAlign: 'middle',
         textBox: undefined,
-        textBoxBackground: undefined,
+        verticalAlign: preset,
+        ...(preset !== 'middle' ? { padding: Math.min(mergedLayout.padding, 5) } : {}),
       }
     }
 

@@ -36,6 +36,7 @@ export function LivePreview() {
   const activeSongId = useAppStore((s) => s.activeSongId)
   const revision = useAppStore((s) => s.revision)
   const outputOpen = useAppStore((s) => s.outputOpen)
+  const showSafeArea = useAppStore((s) => s.showSafeArea)
   const setMode = useAppStore((s) => s.setMode)
   const stepLive = useAppStore((s) => s.stepLive)
 
@@ -81,7 +82,7 @@ export function LivePreview() {
         >
           <VerseStage
             state={{ mode, verses: liveVerses, slide: liveSlide, theme: effectiveTheme, revision }}
-            showSafeArea
+            showSafeArea={showSafeArea}
           />
         </div>
 
