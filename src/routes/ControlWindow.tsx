@@ -8,6 +8,7 @@ import { RightPanel } from '../components/control/RightPanel'
 import { LiveWorkspace } from '../components/live/LiveWorkspace'
 import { SplashScreen } from '../components/control/SplashScreen'
 import { ResizeHandle } from '../components/ui/ResizeHandle'
+import { TooltipProvider } from '../components/ui/tooltip'
 import { toggleAppFullscreen } from '../services/platform'
 
 /** The operator's window: browse, select, style, project. */
@@ -16,6 +17,9 @@ export function ControlWindow() {
   const workspaceMode = useAppStore((s) => s.workspaceMode)
   const adjustPanelSize = useAppStore((s) => s.adjustPanelSize)
   const resetPanelSize = useAppStore((s) => s.resetPanelSize)
+  const panelCollapsed = useAppStore((s) => s.panelCollapsed)
+  const togglePanelCollapse = useAppStore((s) => s.togglePanelCollapse)
+  const clampPanelsToViewport = useAppStore((s) => s.clampPanelsToViewport)
   const [isReady, setIsReady] = useState(false)
 
   // Autosave starts only once hydration has finished; starting it earlier
@@ -29,6 +33,7 @@ export function ControlWindow() {
 
     void init().then(() => {
       if (cancelled) return
+      clampPanelsToViewport(window.innerWidth)
       setIsReady(true)
       stop = startAutosave()
     })
@@ -37,38 +42,56 @@ export function ControlWindow() {
       cancelled = true
       stop?.()
     }
-  }, [init])
+  }, [init, clampPanelsToViewport])
+
+  useEffect(() => {
+    clampPanelsToViewport(window.innerWidth)
+
+    const onResize = () => {
+      clampPanelsToViewport(window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [clampPanelsToViewport])
 
   useProjectionShortcuts()
 
   return (
-    <div className="h-full flex flex-col min-w-0 overflow-hidden">
-      <SplashScreen isReady={isReady} />
-      <TopBar />
-      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
-        {workspaceMode === 'bible' ? (
-          <>
-            <BibleNavigator />
-            <ResizeHandle
-              direction="col"
-              onDrag={(delta) => adjustPanelSize('left', delta)}
-              onDoubleClick={() => resetPanelSize('left')}
-              title="Tarik untuk mengubah lebar navigasi Alkitab (klik ganda untuk reset)"
-            />
-            <VerseList />
-          </>
-        ) : (
-          <LiveWorkspace />
-        )}
-        <ResizeHandle
-          direction="col"
-          onDrag={(delta) => adjustPanelSize('right', -delta)}
-          onDoubleClick={() => resetPanelSize('right')}
-          title="Tarik untuk mengubah lebar panel kontrol (klik ganda untuk reset)"
-        />
-        <RightPanel />
+    <TooltipProvider delayDuration={250}>
+      <div className="h-full flex flex-col min-w-0 overflow-hidden">
+        <SplashScreen isReady={isReady} />
+        <TopBar />
+        <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+          {workspaceMode === 'bible' ? (
+            <>
+              {!panelCollapsed.left && <BibleNavigator />}
+              <ResizeHandle
+                direction="col"
+                collapsed={panelCollapsed.left}
+                onToggleCollapse={() => togglePanelCollapse('left')}
+                collapseSide="left"
+                onDrag={(delta) => adjustPanelSize('left', delta)}
+                onDoubleClick={() => resetPanelSize('left')}
+                title="Tarik untuk mengubah lebar navigasi Alkitab (klik ganda untuk reset)"
+              />
+              <VerseList />
+            </>
+          ) : (
+            <LiveWorkspace />
+          )}
+          <ResizeHandle
+            direction="col"
+            collapsed={panelCollapsed.right}
+            onToggleCollapse={() => togglePanelCollapse('right')}
+            collapseSide="right"
+            onDrag={(delta) => adjustPanelSize('right', -delta)}
+            onDoubleClick={() => resetPanelSize('right')}
+            title="Tarik untuk mengubah lebar panel kontrol (klik ganda untuk reset)"
+          />
+          {!panelCollapsed.right && <RightPanel />}
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   )
 }
 
@@ -85,6 +108,7 @@ function useProjectionShortcuts() {
   const setWorkspaceMode = useAppStore((s) => s.setWorkspaceMode)
   const jumpToSlideIndex = useAppStore((s) => s.jumpToSlideIndex)
   const jumpToSection = useAppStore((s) => s.jumpToSection)
+  const togglePanelCollapse = useAppStore((s) => s.togglePanelCollapse)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -112,6 +136,13 @@ function useProjectionShortcuts() {
       if ((event.ctrlKey || event.metaKey) && event.key === '2') {
         event.preventDefault()
         setWorkspaceMode('live')
+        return
+      }
+
+      // VSCode-style panel collapse shortcuts
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'b') {
+        event.preventDefault()
+        togglePanelCollapse(event.altKey ? 'right' : 'left')
         return
       }
 
@@ -170,11 +201,13 @@ function useProjectionShortcuts() {
       switch (event.key) {
         case ' ':
         case 'ArrowRight':
+        case 'ArrowDown':
         case 'PageDown':
           event.preventDefault()
           void stepLive(1)
           break
         case 'ArrowLeft':
+        case 'ArrowUp':
         case 'PageUp':
           event.preventDefault()
           void stepLive(-1)
@@ -187,25 +220,30 @@ function useProjectionShortcuts() {
           event.preventDefault()
           jumpToSlideIndex(999)
           break
+        case '.':
         case 'b':
         case 'B':
         case 'F1':
+          if (event.ctrlKey || event.metaKey || event.altKey) break
           event.preventDefault()
           setMode(mode === 'black' ? 'live' : 'black')
           break
         case 'c':
         case 'C':
         case 'F2':
+          if (event.ctrlKey || event.metaKey || event.altKey) break
           event.preventDefault()
           setMode(mode === 'clear' ? 'live' : 'clear')
           break
         case 'Enter':
           event.preventDefault()
-          const ws = useAppStore.getState().workspaceMode
-          if (ws === 'live') {
-            jumpToSlideIndex(0)
-          } else {
-            goLive()
+          {
+            const ws = useAppStore.getState().workspaceMode
+            if (ws === 'live') {
+              jumpToSlideIndex(0)
+            } else {
+              goLive()
+            }
           }
           break
         case 'Escape':
@@ -216,7 +254,7 @@ function useProjectionShortcuts() {
       }
     }
 
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [stepLive, setMode, goLive, setWorkspaceMode, jumpToSlideIndex, jumpToSection])
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [stepLive, setMode, goLive, setWorkspaceMode, jumpToSlideIndex, jumpToSection, togglePanelCollapse])
 }

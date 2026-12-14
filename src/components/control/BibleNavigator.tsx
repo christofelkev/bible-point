@@ -54,7 +54,7 @@ export function BibleNavigator() {
       style={{ width: leftWidth }}
       className="shrink-0 flex border-r border-ink-800 bg-ink-900 overflow-hidden"
     >
-      <div className="w-[168px] shrink-0 overflow-y-auto border-r border-ink-800">
+      <div className="w-[48%] min-w-[105px] max-w-[172px] shrink-0 overflow-y-auto border-r border-ink-800">
         {(['OT', 'NT'] as const).map((testament) => (
           <div key={testament}>
             <div className="sticky top-0 z-10 bg-ink-900/95 backdrop-blur px-3 py-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-400 border-b border-ink-850">
@@ -86,7 +86,7 @@ export function BibleNavigator() {
         <div className="sticky top-0 z-10 bg-ink-900/95 backdrop-blur px-2.5 py-1.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-400 border-b border-ink-850 truncate">
           {activeBook?.name ?? 'Pasal'}
         </div>
-        <div className="grid grid-cols-3 gap-1 p-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(28px,1fr))] gap-1 p-1.5">
           {Array.from({ length: activeBook?.chapterCount ?? 0 }, (_, i) => i + 1).map((n) => (
             <button
               key={n}
