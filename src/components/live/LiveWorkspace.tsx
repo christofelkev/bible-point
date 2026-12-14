@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type CSSProperties } from 'react'
 import {
   Music,
   Plus,
@@ -15,16 +15,30 @@ import {
   MoreVertical,
   Pencil,
   Check,
+  Copy,
+  RotateCcw,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  ArrowUpToLine,
+  AlignCenterVertical,
+  ArrowDownToLine,
+  Type,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
 import type { ProjectionSlide } from '../../types/projection'
-import type { Song } from '../../types/song'
+import type { Song, SongPlacementPreset } from '../../types/song'
+import type { TextAlign } from '../../types/theme'
+import { FONT_OPTIONS, fontStack } from '../../data/presets'
 import { SongEditorModal } from './SongEditorModal'
 import { MediaBinPanel } from './MediaBinPanel'
 import { ImportPresentationModal } from './ImportPresentationModal'
 import { SectionContextMenu } from './SectionContextMenu'
 import { ResizeHandle } from '../ui/ResizeHandle'
+import { Button } from '../ui/button'
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { SongPlaylistTree } from './SongPlaylistTree'
 import { AddSongsToPlaylistModal } from './AddSongsToPlaylistModal'
 import { SongContextMenu } from './SongContextMenu'
@@ -48,6 +62,8 @@ export function LiveWorkspace() {
   const removeSongFromSongPlaylist = useAppStore((s) => s.removeSongFromSongPlaylist)
   const addSongsToSongPlaylist = useAppStore((s) => s.addSongsToSongPlaylist)
   const createSongPlaylist = useAppStore((s) => s.createSongPlaylist)
+  const updateSongTypography = useAppStore((s) => s.updateSongTypography)
+  const resetSongTypography = useAppStore((s) => s.resetSongTypography)
 
   // Presentations store
   const presentations = useAppStore((s) => s.presentations)
@@ -55,12 +71,16 @@ export function LiveWorkspace() {
   const setActiveDeckId = useAppStore((s) => s.setActiveDeckId)
   const saveDeck = useAppStore((s) => s.saveDeck)
   const deleteDeck = useAppStore((s) => s.deleteDeck)
+  const deleteDeckSlide = useAppStore((s) => s.deleteDeckSlide)
   const addDeckToPlaylist = useAppStore((s) => s.addDeckToPlaylist)
 
-  // Panel resizing store
+  // Panel resizing & theme store
   const leftWidth = useAppStore((s) => s.panelSizes.left)
+  const leftCollapsed = useAppStore((s) => s.panelCollapsed.left)
   const adjustPanelSize = useAppStore((s) => s.adjustPanelSize)
   const resetPanelSize = useAppStore((s) => s.resetPanelSize)
+  const togglePanelCollapse = useAppStore((s) => s.togglePanelCollapse)
+  const activeTheme = useAppStore((s) => s.theme)
 
   // Modals & local state
   const [songSearch, setSongSearch] = useState('')
@@ -166,6 +186,18 @@ export function LiveWorkspace() {
     }
   }
 
+  const projectSongSlide = (
+    song: Song,
+    slide: ProjectionSlide,
+    slides: ProjectionSlide[],
+    index: number,
+  ) => {
+    if (activeSongId !== song.id) {
+      setActiveSongId(song.id)
+    }
+    goLiveSlide(slide, slides, index)
+  }
+
   const handleSelectGroup = (groupName: string) => {
     if (!contextMenu || !activeSong) return
     const newSlides = applySectionTag(activeSong.slides, contextMenu.slideIndex, groupName)
@@ -178,7 +210,7 @@ export function LiveWorkspace() {
     void saveSong(updatedSong)
 
     if (mode === 'live' && activeLiveSlideIndex >= 0 && activeLiveSlideIndex < newSlides.length) {
-      goLiveSlide(newSlides[activeLiveSlideIndex], newSlides, activeLiveSlideIndex)
+      projectSongSlide(updatedSong, newSlides[activeLiveSlideIndex], newSlides, activeLiveSlideIndex)
     }
   }
 
@@ -194,7 +226,7 @@ export function LiveWorkspace() {
     void saveSong(updatedSong)
 
     if (mode === 'live' && activeLiveSlideIndex >= 0 && activeLiveSlideIndex < newSlides.length) {
-      goLiveSlide(newSlides[activeLiveSlideIndex], newSlides, activeLiveSlideIndex)
+      projectSongSlide(updatedSong, newSlides[activeLiveSlideIndex], newSlides, activeLiveSlideIndex)
     }
   }
 
@@ -249,9 +281,136 @@ export function LiveWorkspace() {
     void saveSong(updatedSong)
   }
 
+  const withReindexedSlideProgress = (slides: ProjectionSlide[]): ProjectionSlide[] =>
+    slides.map((s, idx) => ({
+      ...s,
+      slideProgress: `${idx + 1}/${slides.length}`,
+    }))
+
+  const handleDuplicateSlide = (slideIndex: number) => {
+    if (!activeSong) return
+    const target = activeSong.slides[slideIndex]
+    if (!target) return
+    const copy: ProjectionSlide = {
+      ...target,
+      lines: [...target.lines],
+      isSectionStart: false,
+    }
+    const nextSlides = [...activeSong.slides]
+    nextSlides.splice(slideIndex + 1, 0, copy)
+    const finalSlides = withReindexedSlideProgress(nextSlides)
+    const updatedSong: Song = {
+      ...activeSong,
+      slides: finalSlides,
+      rawLyrics: serializeSlidesToRawLyrics(finalSlides),
+      updatedAt: new Date().toISOString(),
+    }
+    void saveSong(updatedSong)
+  }
+
+  const handleDeleteSlide = (slideIndex: number) => {
+    if (!activeSong || activeSong.slides.length <= 1) return
+    const removed = activeSong.slides[slideIndex]
+    const nextSlides = activeSong.slides.filter((_, idx) => idx !== slideIndex)
+    if (
+      removed?.isSectionStart &&
+      nextSlides[slideIndex] &&
+      nextSlides[slideIndex].badge === removed.badge
+    ) {
+      nextSlides[slideIndex] = { ...nextSlides[slideIndex], isSectionStart: true }
+    }
+    if (quickEdit?.songId === activeSong.id) {
+      setQuickEdit(null)
+    }
+    const finalSlides = withReindexedSlideProgress(nextSlides)
+    const updatedSong: Song = {
+      ...activeSong,
+      slides: finalSlides,
+      rawLyrics: serializeSlidesToRawLyrics(finalSlides),
+      updatedAt: new Date().toISOString(),
+    }
+    void saveSong(updatedSong)
+  }
+
+  const handleAddSlide = () => {
+    if (!activeSong) return
+    const lastSlide = activeSong.slides[activeSong.slides.length - 1]
+    const newSlide: ProjectionSlide = {
+      kind: 'song',
+      badge: lastSlide?.badge ?? 'Verse 1',
+      isSectionStart: activeSong.slides.length === 0,
+      reference:
+        lastSlide?.reference ??
+        (activeSong.artist ? `${activeSong.title} — ${activeSong.artist}` : activeSong.title),
+      secondaryMeta: lastSlide?.secondaryMeta,
+      lines: ['Tulis lirik baru'],
+    }
+    const finalSlides = withReindexedSlideProgress([...activeSong.slides, newSlide])
+    const newIndex = finalSlides.length - 1
+    const updatedSong: Song = {
+      ...activeSong,
+      slides: finalSlides,
+      rawLyrics: serializeSlidesToRawLyrics(finalSlides),
+      updatedAt: new Date().toISOString(),
+    }
+    void saveSong(updatedSong)
+    setQuickEdit({
+      songId: activeSong.id,
+      slideIndex: newIndex,
+      text: '',
+    })
+  }
+
+  // Per-song quick typography & placement state (Word / ProPresenter style)
+  const songOverride = activeSong?.typographyOverride
+  const baseTypography = activeTheme.typography
+  const baseLayout = activeTheme.layout
+
+  const currentFontFamily = songOverride?.fontFamily ?? baseTypography.fontFamily
+  const currentFontSrc =
+    songOverride?.fontFamily !== undefined ? songOverride.fontSrc : baseTypography.fontSrc
+  const currentFontSize = songOverride?.size ?? baseTypography.size
+  const currentUppercase = songOverride?.uppercase ?? baseTypography.uppercase
+  const currentAlign: TextAlign = songOverride?.align ?? baseLayout.align
+  const currentPlacement: 'top' | 'middle' | 'bottom' =
+    songOverride?.placementPreset && songOverride.placementPreset !== 'default'
+      ? songOverride.placementPreset
+      : (songOverride?.verticalAlign ?? baseLayout.verticalAlign ?? 'middle')
+  const hasTypographyOverride = Boolean(
+    songOverride &&
+      (songOverride.fontFamily !== undefined ||
+        songOverride.size !== undefined ||
+        songOverride.uppercase !== undefined ||
+        songOverride.align !== undefined ||
+        songOverride.verticalAlign !== undefined ||
+        songOverride.placementPreset !== undefined),
+  )
+
+  const previewFontFamily = currentFontSrc
+    ? `"${currentFontFamily}", ${fontStack('Inter')}`
+    : fontStack(currentFontFamily)
+
+  const cardJustifyClass =
+    currentPlacement === 'top'
+      ? 'justify-start'
+      : currentPlacement === 'bottom'
+        ? 'justify-end'
+        : 'justify-center'
+
+  const cardTextAlignClass =
+    currentAlign === 'left'
+      ? 'text-left'
+      : currentAlign === 'right'
+        ? 'text-right'
+        : 'text-center'
+
   return (
-    <div className="flex-1 min-h-0 flex bg-ink-950 text-white">
+    <div className="flex-1 min-h-0 min-w-0 flex bg-ink-950 text-white overflow-hidden">
+      {currentFontSrc && (
+        <style>{`@font-face{font-family:"${currentFontFamily}";src:url("${currentFontSrc}");font-display:swap}`}</style>
+      )}
       {/* Kolom Kiri: Library (Lagu / Presentasi Switcher) */}
+      {!leftCollapsed && (
       <div
         style={{ width: leftWidth }}
         className="shrink-0 flex flex-col bg-ink-900/60 overflow-hidden"
@@ -490,9 +649,13 @@ export function LiveWorkspace() {
           </>
         )}
       </div>
+      )}
 
       <ResizeHandle
         direction="col"
+        collapsed={leftCollapsed}
+        collapseSide="left"
+        onToggleCollapse={() => togglePanelCollapse('left')}
         onDrag={(delta) => adjustPanelSize('left', delta)}
         onDoubleClick={() => resetPanelSize('left')}
         title="Tarik untuk mengubah lebar perpustakaan (klik ganda untuk reset)"
@@ -520,52 +683,316 @@ export function LiveWorkspace() {
           ) : (
             <>
               {/* Header Lagu Aktif */}
-              <div className="px-5 py-3 border-b border-ink-800 flex items-center justify-between bg-ink-900/40">
-                <h2 className="text-sm font-bold text-white tracking-tight">
+              <div className="px-4 py-2.5 border-b border-ink-800 flex items-center justify-between gap-2 bg-ink-900/40 min-w-0">
+                <h2 className="text-sm font-bold text-white tracking-tight truncate min-w-0 flex-1">
                   {activeSong.title}
                 </h2>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleOpenEditSong}
-                    title="Edit Lagu"
-                    className="h-8 px-2.5 rounded-lg bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer border border-ink-700/60"
-                  >
-                    <Edit3 size={13} />
-                    <span>Edit</span>
-                  </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        onClick={handleOpenEditSong}
+                        className="h-7 px-2"
+                      >
+                        <Edit3 size={12} />
+                        <span className="hidden lg:inline">Edit</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Edit Lagu Lengkap</TooltipContent>
+                  </Tooltip>
 
-                  <button
-                    onClick={() => {
-                      if (activeSong) addSongToPlaylist(activeSong)
-                    }}
-                    title="Tambahkan lagu ini ke antrian ibadah"
-                    className="h-8 px-2.5 rounded-lg bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer border border-ink-700/60"
-                  >
-                    <ListPlus size={13} />
-                    <span>Antrian</span>
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          if (activeSong) addSongToPlaylist(activeSong)
+                        }}
+                        className="h-7 px-2"
+                      >
+                        <ListPlus size={12} />
+                        <span className="hidden lg:inline">Antrian</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Tambahkan lagu ini ke antrian ibadah</TooltipContent>
+                  </Tooltip>
 
-                  <button
-                    onClick={handleDeleteActiveSong}
-                    title="Hapus Lagu"
-                    className="h-8 w-8 rounded-lg bg-ink-800 hover:bg-red-950/40 text-ink-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer border border-ink-700/60"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="icon"
+                        onClick={handleDeleteActiveSong}
+                        className="hover:bg-red-950/40 hover:text-red-400 hover:border-red-500/30"
+                      >
+                        <Trash2 size={12} />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Hapus Lagu</TooltipContent>
+                  </Tooltip>
 
-                  <button
-                    onClick={() => {
-                      if (activeSong.slides.length > 0) {
-                        goLiveSlide(activeSong.slides[0], activeSong.slides, 0)
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="brand"
+                        size="sm"
+                        onClick={() => {
+                          if (activeSong.slides.length > 0) {
+                            projectSongSlide(activeSong, activeSong.slides[0], activeSong.slides, 0)
+                          }
+                        }}
+                        className="h-7 px-2.5 font-bold"
+                      >
+                        <Play size={11} className="fill-current" />
+                        <span className="hidden sm:inline">Mulai dari Awal</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Tayangkan dari slide pertama</TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+
+              {/* Word-style Quick Style Bar */}
+              <div className="px-4 py-1.5 border-b border-ink-800/80 bg-ink-900/25 flex flex-wrap items-center gap-1.5 min-w-0">
+                {/* Font family */}
+                <div className="flex items-center gap-1 min-w-0">
+                  <Type size={12} className="text-ink-400 shrink-0" />
+                  <select
+                    aria-label="Font lagu aktif"
+                    title="Pilih font khusus lagu ini"
+                    value={currentFontFamily}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (baseTypography.fontSrc && val === baseTypography.fontFamily) {
+                        void updateSongTypography(activeSong.id, {
+                          fontFamily: val,
+                          fontSrc: baseTypography.fontSrc,
+                          fontPath: baseTypography.fontPath,
+                        })
+                      } else {
+                        void updateSongTypography(activeSong.id, {
+                          fontFamily: val,
+                          fontSrc: undefined,
+                          fontPath: undefined,
+                        })
                       }
                     }}
-                    className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-ink-950 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                    className="h-7 max-w-[136px] min-w-[96px] px-2 rounded-md bg-ink-950/80 border border-ink-800 text-[11px] text-ink-200 focus:outline-none focus:border-ink-600 cursor-pointer"
                   >
-                    <Play size={12} className="fill-current" />
-                    <span>Mulai dari Awal</span>
-                  </button>
+                    {baseTypography.fontSrc &&
+                      !FONT_OPTIONS.some((f) => f.value === baseTypography.fontFamily) && (
+                        <option value={baseTypography.fontFamily} className="bg-ink-900 text-white">
+                          {baseTypography.fontFamily} (Kustom)
+                        </option>
+                      )}
+                    {FONT_OPTIONS.map((f) => (
+                      <option key={f.value} value={f.value} className="bg-ink-900 text-white">
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                {/* Font size A- / value / A+ */}
+                <div className="flex items-center rounded-md border border-ink-800 bg-ink-950/80 overflow-hidden shrink-0">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={currentFontSize <= 2.0}
+                        onClick={() => {
+                          const nextSize = Math.max(2.0, Math.round((currentFontSize - 0.4) * 10) / 10)
+                          void updateSongTypography(activeSong.id, { size: nextSize })
+                        }}
+                        className="h-6 rounded-none px-1.5 font-bold"
+                      >
+                        A-
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Kecilkan ukuran teks</TooltipContent>
+                  </Tooltip>
+                  <span
+                    title="Ukuran teks (% tinggi layar)"
+                    className={clsx(
+                      'px-1.5 text-[10px] tabular-nums border-x border-ink-800 select-none leading-6',
+                      songOverride?.size !== undefined ? 'text-amber-300 font-semibold' : 'text-ink-300',
+                    )}
+                  >
+                    {currentFontSize.toFixed(1)}
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={currentFontSize >= 14.0}
+                        onClick={() => {
+                          const nextSize = Math.min(14.0, Math.round((currentFontSize + 0.4) * 10) / 10)
+                          void updateSongTypography(activeSong.id, { size: nextSize })
+                        }}
+                        className="h-6 rounded-none px-1.5 font-bold"
+                      >
+                        A+
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Besarkan ukuran teks</TooltipContent>
+                  </Tooltip>
+                </div>
+
+                {/* AA (All Capitalize) */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant={currentUppercase ? 'default' : 'outline'}
+                      size="xs"
+                      aria-pressed={currentUppercase}
+                      onClick={() =>
+                        void updateSongTypography(activeSong.id, { uppercase: !currentUppercase })
+                      }
+                      className={clsx(
+                        'h-7 px-2 font-bold tracking-wider',
+                        currentUppercase &&
+                          'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30 hover:text-amber-200',
+                      )}
+                    >
+                      AA
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Huruf Kapital Semua (All Caps)</TooltipContent>
+                </Tooltip>
+
+                {/* Horizontal Alignment: Kiri / Tengah / Kanan */}
+                <ToggleGroup
+                  type="single"
+                  size="sm"
+                  value={currentAlign}
+                  onValueChange={(val) => {
+                    if (val) {
+                      void updateSongTypography(activeSong.id, { align: val as TextAlign })
+                    }
+                  }}
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="left"
+                        aria-label="Rata Kiri"
+                        className="data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <AlignLeft size={12} />
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Rata Kiri</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="center"
+                        aria-label="Rata Tengah"
+                        className="data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <AlignCenter size={12} />
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Rata Tengah</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="right"
+                        aria-label="Rata Kanan"
+                        className="data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <AlignRight size={12} />
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Rata Kanan</TooltipContent>
+                  </Tooltip>
+                </ToggleGroup>
+
+                {/* Camera-safe Placement: Atas / Tengah / Bawah */}
+                <ToggleGroup
+                  type="single"
+                  size="sm"
+                  value={currentPlacement}
+                  onValueChange={(val) => {
+                    if (val) {
+                      void updateSongTypography(activeSong.id, {
+                        placementPreset: val as SongPlacementPreset,
+                      })
+                    }
+                  }}
+                >
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="top"
+                        aria-label="Posisi Atas"
+                        className="gap-1 px-2 data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <ArrowUpToLine size={11} />
+                        <span className="hidden xl:inline">Atas</span>
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Posisi Atas (lirik di bagian atas)</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="middle"
+                        aria-label="Posisi Tengah"
+                        className="gap-1 px-2 data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <AlignCenterVertical size={11} />
+                        <span className="hidden xl:inline">Tengah</span>
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Posisi Tengah Standar</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <ToggleGroupItem
+                        value="bottom"
+                        aria-label="Posisi Bawah"
+                        className="gap-1 px-2 data-[state=on]:bg-amber-500/20 data-[state=on]:text-amber-300"
+                      >
+                        <ArrowDownToLine size={11} />
+                        <span className="hidden xl:inline">Bawah</span>
+                      </ToggleGroupItem>
+                    </TooltipTrigger>
+                    <TooltipContent>Lower-Third Bawah (WL tetap terlihat di kamera DSLR)</TooltipContent>
+                  </Tooltip>
+                </ToggleGroup>
+
+                {hasTypographyOverride && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void resetSongTypography(activeSong.id)}
+                        className="h-7 px-2 text-amber-300/90 hover:text-amber-200 hover:bg-amber-500/10 ml-auto"
+                      >
+                        <RotateCcw size={11} />
+                        <span>Reset Gaya</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Kembalikan gaya teks lagu ke default tema</TooltipContent>
+                  </Tooltip>
+                )}
               </div>
 
               {/* Slide Grid / Matrix Lagu */}
@@ -582,7 +1009,7 @@ export function LiveWorkspace() {
                       <div
                         key={index}
                         onClick={() => {
-                          if (!isEditing) goLiveSlide(slide, activeSong.slides, index)
+                          if (!isEditing) projectSongSlide(activeSong, slide, activeSong.slides, index)
                         }}
                         onContextMenu={(e) => {
                           e.preventDefault()
@@ -601,62 +1028,118 @@ export function LiveWorkspace() {
                               : 'border-ink-800 bg-ink-900/50 hover:border-ink-600 hover:bg-ink-900 cursor-pointer',
                         )}
                       >
-                        <div className="flex items-center justify-between gap-1 mb-2">
+                        <div className="flex items-center justify-between gap-1 mb-2 shrink-0">
                           <span
                             className={clsx(
-                              'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border flex items-center gap-1.5',
+                              'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border flex items-center gap-1.5 min-w-0 truncate',
                               badgeStyle,
                             )}
                           >
-                            <span>{slide.badge ?? `Slide ${index + 1}`}</span>
+                            <span className="truncate">{slide.badge ?? `Slide ${index + 1}`}</span>
                             {hotkey && (
-                              <kbd className="text-[9px] font-mono px-1 py-0.2 rounded bg-black/40 border border-white/20 text-white font-bold">
+                              <kbd className="text-[9px] font-mono px-1 py-0.2 rounded bg-black/40 border border-white/20 text-white font-bold shrink-0">
                                 {hotkey}
                               </kbd>
                             )}
                           </span>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 shrink-0">
                             {isEditing ? (
                               <>
-                                <button
-                                  type="button"
-                                  title="Simpan Quick Edit (Ctrl+Enter)"
-                                  onMouseDown={(e) => e.preventDefault()}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    commitQuickEdit()
-                                  }}
-                                  className="p-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 transition-colors cursor-pointer"
-                                >
-                                  <Check size={11} />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Batal (Esc)"
-                                  onMouseDown={(e) => e.preventDefault()}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    cancelQuickEdit()
-                                  }}
-                                  className="p-1 rounded bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white border border-ink-700 transition-colors cursor-pointer"
-                                >
-                                  <X size={11} />
-                                </button>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        commitQuickEdit()
+                                      }}
+                                      className="h-5 w-5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40"
+                                    >
+                                      <Check size={11} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Simpan Quick Edit (Ctrl+Enter)</TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        cancelQuickEdit()
+                                      }}
+                                      className="h-5 w-5 bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white border border-ink-700"
+                                    >
+                                      <X size={11} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent>Batal (Esc)</TooltipContent>
+                                </Tooltip>
                               </>
                             ) : (
                               <>
-                                <button
-                                  type="button"
-                                  title="Quick Edit Lirik"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    startQuickEdit(index)
-                                  }}
-                                  className="opacity-0 group-hover:opacity-100 p-1 rounded bg-ink-800/90 hover:bg-ink-700 text-ink-300 hover:text-amber-300 transition-opacity cursor-pointer"
-                                >
-                                  <Pencil size={11} />
-                                </button>
+                                <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-opacity">
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        size="icon-xs"
+                                        variant="ghost"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          startQuickEdit(index)
+                                        }}
+                                        className="h-5 w-5 bg-ink-800/90 hover:bg-ink-700 text-ink-300 hover:text-amber-300"
+                                      >
+                                        <Pencil size={10} />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Quick Edit Lirik</TooltipContent>
+                                  </Tooltip>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        size="icon-xs"
+                                        variant="ghost"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          handleDuplicateSlide(index)
+                                        }}
+                                        className="h-5 w-5 bg-ink-800/90 hover:bg-ink-700 text-ink-300 hover:text-sky-300"
+                                      >
+                                        <Copy size={10} />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>Duplikat Slide</TooltipContent>
+                                  </Tooltip>
+                                  {activeSong.slides.length > 1 && (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          size="icon-xs"
+                                          variant="ghost"
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            handleDeleteSlide(index)
+                                          }}
+                                          className="h-5 w-5 bg-ink-800/90 hover:bg-red-950/70 text-ink-300 hover:text-red-300"
+                                        >
+                                          <Trash2 size={10} />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent>Hapus Slide</TooltipContent>
+                                    </Tooltip>
+                                  )}
+                                </div>
                                 {live && (
                                   <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded border border-amber-400/30">
                                     <Radio size={9} /> Live
@@ -667,48 +1150,78 @@ export function LiveWorkspace() {
                           </div>
                         </div>
 
-                        {isEditing ? (
-                          <textarea
-                            autoFocus
-                            value={quickEdit.text}
-                            onChange={(e) =>
-                              setQuickEdit((prev) =>
-                                prev ? { ...prev, text: e.target.value } : null,
-                              )
-                            }
-                            onClick={(e) => e.stopPropagation()}
-                            onBlur={commitQuickEdit}
-                            onKeyDown={(e) => {
-                              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                                e.preventDefault()
-                                commitQuickEdit()
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                cancelQuickEdit()
+                        {/* Seamless 1-Box WYSIWYG body shared by View Mode and Quick Edit Mode */}
+                        <div
+                          className={clsx(
+                            'flex-1 min-h-0 flex flex-col px-1 overflow-hidden',
+                            cardJustifyClass,
+                            cardTextAlignClass,
+                          )}
+                        >
+                          {isEditing ? (
+                            <textarea
+                              autoFocus
+                              rows={Math.max(1, quickEdit.text.split('\n').length)}
+                              value={quickEdit.text}
+                              onChange={(e) =>
+                                setQuickEdit((prev) =>
+                                  prev ? { ...prev, text: e.target.value } : null,
+                                )
                               }
-                            }}
-                            placeholder="Ketik lirik (Ctrl+Enter simpan, Esc batal)..."
-                            className="flex-1 w-full resize-none rounded-lg bg-ink-950/90 border border-ink-700 px-2 py-1.5 text-xs text-white text-center leading-snug focus:outline-none focus:border-sky-400"
-                          />
-                        ) : (
-                          <div className="flex-1 flex flex-col justify-center text-center px-1 overflow-hidden">
-                            {slide.lines.map((line, lIdx) => (
+                              onClick={(e) => e.stopPropagation()}
+                              onBlur={commitQuickEdit}
+                              onKeyDown={(e) => {
+                                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitQuickEdit()
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  cancelQuickEdit()
+                                }
+                              }}
+                              placeholder="Ketik lirik..."
+                              style={
+                                {
+                                  fontFamily: previewFontFamily,
+                                  fieldSizing: 'content',
+                                } as CSSProperties
+                              }
+                              className={clsx(
+                                'w-full max-h-full bg-transparent border-0 outline-none ring-0 p-0 m-0 resize-none text-xs leading-snug text-white focus:outline-none focus:ring-0 overflow-y-auto select-text',
+                                cardTextAlignClass,
+                                currentUppercase && 'uppercase',
+                              )}
+                            />
+                          ) : (
+                            slide.lines.map((line, lIdx) => (
                               <div
                                 key={lIdx}
+                                style={{ fontFamily: previewFontFamily }}
                                 className={clsx(
                                   'text-xs leading-snug line-clamp-2',
+                                  currentUppercase && 'uppercase',
                                   live ? 'text-white font-semibold' : 'text-ink-300 group-hover:text-ink-100',
                                 )}
                               >
                                 {line}
                               </div>
-                            ))}
-                          </div>
-                        )}
+                            ))
+                          )}
+                        </div>
                       </div>
                     )
                   })}
+
+                  {/* FreeShow-style Add Slide Card */}
+                  <button
+                    type="button"
+                    onClick={handleAddSlide}
+                    className="rounded-xl border border-dashed border-ink-800 hover:border-amber-500/50 bg-ink-900/20 hover:bg-ink-900/60 p-4 flex flex-col items-center justify-center gap-1.5 aspect-video text-ink-500 hover:text-amber-300 transition-colors cursor-pointer"
+                  >
+                    <Plus size={18} />
+                    <span className="text-xs font-medium">+ Tambah Slide</span>
+                  </button>
                 </div>
               </div>
 
@@ -742,42 +1255,65 @@ export function LiveWorkspace() {
           ) : (
             <>
               {/* Header Presentasi Aktif */}
-              <div className="px-5 py-3 border-b border-ink-800 flex items-center justify-between bg-ink-900/40">
-                <h2 className="text-sm font-bold text-white tracking-tight">
+              <div className="px-4 py-2.5 border-b border-ink-800 flex items-center justify-between gap-2 bg-ink-900/40 min-w-0">
+                <h2 className="text-sm font-bold text-white tracking-tight truncate min-w-0 flex-1">
                   {activeDeck.title}
                 </h2>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      if (activeDeck) addDeckToPlaylist(activeDeck)
-                    }}
-                    title="Tambahkan presentasi ini ke antrian ibadah"
-                    className="h-8 px-2.5 rounded-lg bg-ink-800 hover:bg-ink-700 text-ink-300 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer border border-ink-700/60"
-                  >
-                    <ListPlus size={13} />
-                    <span>Antrian</span>
-                  </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          if (activeDeck) addDeckToPlaylist(activeDeck)
+                        }}
+                        className="h-7 px-2"
+                      >
+                        <ListPlus size={12} />
+                        <span className="hidden lg:inline">Antrian</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Tambahkan presentasi ini ke antrian ibadah</TooltipContent>
+                  </Tooltip>
 
-                  <button
-                    onClick={handleDeleteActiveDeck}
-                    title="Hapus Presentasi"
-                    className="h-8 w-8 rounded-lg bg-ink-800 hover:bg-red-950/40 text-ink-400 hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer border border-ink-700/60"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="icon"
+                        onClick={handleDeleteActiveDeck}
+                        className="hover:bg-red-950/40 hover:text-red-400 hover:border-red-500/30"
+                      >
+                        <Trash2 size={12} />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Hapus Presentasi</TooltipContent>
+                  </Tooltip>
 
-                  <button
-                    onClick={() => {
-                      if (activeDeckSlides.length > 0) {
-                        goLiveSlide(activeDeckSlides[0], activeDeckSlides, 0)
-                      }
-                    }}
-                    className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-ink-950 text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                  >
-                    <Play size={12} className="fill-current" />
-                    <span>Mulai dari Awal</span>
-                  </button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="brand"
+                        size="sm"
+                        onClick={() => {
+                          if (activeDeckSlides.length > 0) {
+                            if (activeDeckId !== activeDeck.id) setActiveDeckId(activeDeck.id)
+                            goLiveSlide(activeDeckSlides[0], activeDeckSlides, 0)
+                          }
+                        }}
+                        className="h-7 px-2.5 font-bold"
+                      >
+                        <Play size={11} className="fill-current" />
+                        <span className="hidden sm:inline">Mulai dari Awal</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Tayangkan dari slide pertama</TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
 
@@ -786,11 +1322,15 @@ export function LiveWorkspace() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                   {activeDeckSlides.map((slide, index) => {
                     const live = isSlideLive(slide, index)
+                    const deckSlide = activeDeck.slides[index]
 
                     return (
                       <div
-                        key={index}
-                        onClick={() => goLiveSlide(slide, activeDeckSlides, index)}
+                        key={deckSlide?.id ?? index}
+                        onClick={() => {
+                          if (activeDeckId !== activeDeck.id) setActiveDeckId(activeDeck.id)
+                          goLiveSlide(slide, activeDeckSlides, index)
+                        }}
                         className={clsx(
                           'relative rounded-xl border flex flex-col justify-between transition-all cursor-pointer aspect-video select-none group overflow-hidden bg-black',
                           live
@@ -814,17 +1354,46 @@ export function LiveWorkspace() {
                           )}
                         </div>
 
-                        {/* Top Minimal Index */}
+                        {/* Top Minimal Index + Hover Delete */}
                         <div className="relative z-10 p-2 flex items-center justify-between w-full pointer-events-none">
                           <span className="text-[10px] font-mono font-medium px-1.5 py-0.5 rounded bg-black/60 text-white/90 backdrop-blur-xs">
                             {index + 1}
                           </span>
 
-                          {live && (
-                            <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-black/80 px-1.5 py-0.5 rounded border border-amber-400/50">
-                              <Radio size={9} /> Live
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {deckSlide && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      const label = slide.badge ?? `Slide ${index + 1}`
+                                      const msg =
+                                        activeDeck.slides.length <= 1
+                                          ? `Ini slide terakhir. Hapus presentasi "${activeDeck.title}"?`
+                                          : `Hapus ${label} dari presentasi "${activeDeck.title}"?`
+                                      if (window.confirm(msg)) {
+                                        void deleteDeckSlide(activeDeck.id, deckSlide.id)
+                                      }
+                                    }}
+                                    className="pointer-events-auto opacity-0 group-hover:opacity-100 h-6 w-6 bg-black/75 hover:bg-red-950/90 text-ink-300 hover:text-red-300 border border-white/10 transition-opacity"
+                                  >
+                                    <Trash2 size={11} />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>Hapus slide ini</TooltipContent>
+                              </Tooltip>
+                            )}
+
+                            {live && (
+                              <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-amber-400 bg-black/80 px-1.5 py-0.5 rounded border border-amber-400/50">
+                                <Radio size={9} /> Live
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     )
@@ -851,7 +1420,15 @@ export function LiveWorkspace() {
         song={editingSong}
         onClose={() => setIsEditorOpen(false)}
         onSave={(saved) => {
-          void saveSong(saved)
+          const merged: Song = editingSong
+            ? {
+                ...saved,
+                typographyOverride: saved.typographyOverride ?? editingSong.typographyOverride,
+                defaultBackgroundPath:
+                  saved.defaultBackgroundPath ?? editingSong.defaultBackgroundPath,
+              }
+            : saved
+          void saveSong(merged)
         }}
       />
 

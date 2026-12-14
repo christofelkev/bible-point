@@ -1,8 +1,47 @@
-import type { StateCreator } from 'zustand'
+import type { StateCreator, StoreApi } from 'zustand'
 import type { AppState, SongSlice } from '../types'
-import type { Song, SongFolder, SongPlaylist } from '../../types/song'
+import type { Song, SongFolder, SongPlaylist, TypographyQuickOverride } from '../../types/song'
 import { songStore, libraryTreeStore } from '../../services/songs'
 import { DEFAULT_SECTION_HOTKEYS } from '../../data/songHotkeys'
+
+async function commitSongTypography(
+  set: StoreApi<AppState>['setState'],
+  get: StoreApi<AppState>['getState'],
+  updatedSong: Song,
+  prevSlides: Song['slides'],
+) {
+  const {
+    songs,
+    activeLiveSlideIndex,
+    activePlaylistId,
+    activeSongId,
+    mode,
+    liveSlide,
+    liveSongSlides,
+  } = get()
+  const nextSongs = songs.map((s) => (s.id === updatedSong.id ? updatedSong : s))
+
+  const slidesMatchLive =
+    !activePlaylistId &&
+    mode === 'live' &&
+    liveSlide?.kind === 'song' &&
+    activeLiveSlideIndex >= 0 &&
+    (activeSongId === updatedSong.id ||
+      (prevSlides.length > 0 &&
+        liveSongSlides.length === prevSlides.length &&
+        liveSongSlides.every((s, i) => s.lines.join('\n') === prevSlides[i]?.lines.join('\n'))))
+
+  set({
+    songs: nextSongs,
+    ...(slidesMatchLive && activeSongId !== updatedSong.id ? { activeSongId: updatedSong.id } : {}),
+  })
+  await songStore.save(nextSongs)
+  get().syncSongChanges(updatedSong, prevSlides)
+
+  if (slidesMatchLive) {
+    get().publish()
+  }
+}
 
 export const createSongSlice: StateCreator<AppState, [], [], SongSlice> = (set, get) => ({
   songs: [],
@@ -68,6 +107,39 @@ export const createSongSlice: StateCreator<AppState, [], [], SongSlice> = (set, 
 
   setSectionHotkeys(hotkeys) {
     set({ sectionHotkeys: hotkeys })
+  },
+
+  async updateSongTypography(songId, patch) {
+    const target = get().songs.find((s) => s.id === songId)
+    if (!target) return
+
+    const nextOverride: TypographyQuickOverride = {
+      ...target.typographyOverride,
+      ...patch,
+    }
+    if ('fontFamily' in patch && patch.fontSrc === undefined) {
+      delete nextOverride.fontSrc
+      delete nextOverride.fontPath
+    }
+
+    const updatedSong: Song = {
+      ...target,
+      typographyOverride: nextOverride,
+      updatedAt: new Date().toISOString(),
+    }
+    await commitSongTypography(set, get, updatedSong, target.slides)
+  },
+
+  async resetSongTypography(songId) {
+    const target = get().songs.find((s) => s.id === songId)
+    if (!target || !target.typographyOverride) return
+
+    const { typographyOverride: _removed, ...rest } = target
+    const updatedSong: Song = {
+      ...rest,
+      updatedAt: new Date().toISOString(),
+    }
+    await commitSongTypography(set, get, updatedSong, target.slides)
   },
 
   async loadLibraryTree() {
