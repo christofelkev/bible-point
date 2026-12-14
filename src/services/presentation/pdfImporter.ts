@@ -27,6 +27,52 @@ function canvasToBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   })
 }
 
+function detectSafeBorderColor(canvas: HTMLCanvasElement): string {
+  const ctx = canvas.getContext('2d')
+  if (!ctx || canvas.width < 4 || canvas.height < 4) return '#000000'
+  const points = [
+    [2, 2],
+    [canvas.width - 3, 2],
+    [2, canvas.height - 3],
+    [canvas.width - 3, canvas.height - 3],
+  ]
+  let totalLuma = 0
+  for (const [x, y] of points) {
+    const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+    totalLuma += 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  return totalLuma / points.length >= 220 ? '#FFFFFF' : '#000000'
+}
+
+/**
+ * Draws the rendered slide inset by `safeMarginPercent` on all 4 sides
+ * so edge-to-edge PDFs are not clipped by projector/TV overscan.
+ */
+function applySafeMargin(source: HTMLCanvasElement, safeMarginPercent: number): HTMLCanvasElement {
+  if (!safeMarginPercent || safeMarginPercent <= 0) return source
+
+  const out = document.createElement('canvas')
+  out.width = source.width
+  out.height = source.height
+  const ctx = out.getContext('2d')
+  if (!ctx) return source
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = detectSafeBorderColor(source)
+  ctx.fillRect(0, 0, out.width, out.height)
+
+  const insetScale = Math.max(0.5, 1 - (safeMarginPercent * 2) / 100)
+  const drawW = Math.round(source.width * insetScale)
+  const drawH = Math.round(source.height * insetScale)
+  const offsetX = Math.round((source.width - drawW) / 2)
+  const offsetY = Math.round((source.height - drawH) / 2)
+
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, source.width, source.height, offsetX, offsetY, drawW, drawH)
+  return out
+}
+
 export interface PdfDocumentSummary {
   pageCount: number
   isPortrait: boolean
@@ -49,16 +95,20 @@ export async function inspectPdf(file: File): Promise<PdfDocumentSummary> {
   const thumbScale = Math.min(260 / viewport.width, 260 / viewport.height)
   const thumbViewport = firstPage.getViewport({ scale: thumbScale })
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(thumbViewport.width)
-  canvas.height = Math.round(thumbViewport.height)
+  canvas.width = Math.max(1, Math.round(thumbViewport.width))
+  canvas.height = Math.max(1, Math.round(thumbViewport.height))
   const ctx = canvas.getContext('2d')
 
   let firstPageThumbnailUrl: string | undefined
   if (ctx) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
     await firstPage.render({
       canvasContext: ctx,
       viewport: thumbViewport,
       canvas,
+      transform: [1, 0, 0, 1, 0, 0],
     }).promise
     firstPageThumbnailUrl = canvas.toDataURL('image/png')
   }
@@ -88,6 +138,7 @@ export async function importPdfToDeck(
   const deckId = `deck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
   const title = file.name.replace(/\.[^/.]+$/, '')
   const scale = options.scale ?? 2.0
+  const safeMarginPercent = options.safeMarginPercent ?? 0
   const slides: PresentationSlideItem[] = []
 
   let slideIndexCounter = 0
@@ -111,16 +162,17 @@ export async function importPdfToDeck(
     const viewport = page.getViewport({ scale, rotation })
     const isPortrait = viewport.height > viewport.width
 
-    // Render full page onto an offscreen canvas
+    // Render full page onto an offscreen canvas with an explicit identity transform
+    // so devicePixelRatio never crops or zooms the page output.
     const fullCanvas = document.createElement('canvas')
-    fullCanvas.width = Math.round(viewport.width)
-    fullCanvas.height = Math.round(viewport.height)
+    fullCanvas.width = Math.max(1, Math.round(viewport.width))
+    fullCanvas.height = Math.max(1, Math.round(viewport.height))
     const ctx = fullCanvas.getContext('2d')
     if (!ctx) {
       throw new Error('Gagal menginisialisasi konteks render 2D canvas')
     }
 
-    // Set white background before rendering
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = '#FFFFFF'
     ctx.fillRect(0, 0, fullCanvas.width, fullCanvas.height)
 
@@ -128,6 +180,7 @@ export async function importPdfToDeck(
       canvasContext: ctx,
       viewport,
       canvas: fullCanvas,
+      transform: [1, 0, 0, 1, 0, 0],
     }).promise
 
     if (options.orientationHandling === 'split' && isPortrait) {
@@ -151,7 +204,8 @@ export async function importPdfToDeck(
           fullCanvas.width,
           halfHeight,
         )
-        const topBytes = await canvasToBytes(topCanvas)
+        const topFinal = applySafeMargin(topCanvas, safeMarginPercent)
+        const topBytes = await canvasToBytes(topFinal)
         const { url, path } = await presentationStore.saveSlideImage(
           deckId,
           slideIndexCounter,
@@ -185,7 +239,8 @@ export async function importPdfToDeck(
           fullCanvas.width,
           bottomCanvas.height,
         )
-        const bottomBytes = await canvasToBytes(bottomCanvas)
+        const bottomFinal = applySafeMargin(bottomCanvas, safeMarginPercent)
+        const bottomBytes = await canvasToBytes(bottomFinal)
         const { url, path } = await presentationStore.saveSlideImage(
           deckId,
           slideIndexCounter,
@@ -203,7 +258,8 @@ export async function importPdfToDeck(
       }
     } else {
       // Standard 1 slide per page
-      const bytes = await canvasToBytes(fullCanvas)
+      const finalCanvas = applySafeMargin(fullCanvas, safeMarginPercent)
+      const bytes = await canvasToBytes(finalCanvas)
       const { url, path } = await presentationStore.saveSlideImage(
         deckId,
         slideIndexCounter,

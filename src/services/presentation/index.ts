@@ -55,6 +55,12 @@ class TauriPresentationStore implements PresentationStore {
     await invoke('delete_presentation_deck', { deckId })
   }
 
+  async deleteSlideFile(deckId: string, imagePath?: string): Promise<void> {
+    if (!imagePath || imagePath.startsWith('blob:')) return
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('delete_presentation_slide', { deckId, slidePath: imagePath })
+  }
+
   async convertPptx(
     deckId: string,
     filePath: string,
@@ -96,6 +102,12 @@ class BrowserPresentationStore implements PresentationStore {
 
   async deleteDeck(_deckId: string): Promise<void> {
     // No-op for disk files in browser mode
+  }
+
+  async deleteSlideFile(_deckId: string, imagePath?: string): Promise<void> {
+    if (imagePath && imagePath.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePath)
+    }
   }
 
   async convertPptx(

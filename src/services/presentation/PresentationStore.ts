@@ -13,6 +13,8 @@ export interface PresentationStore {
   ): Promise<{ url: string; path?: string }>
   /** Deletes a presentation deck and all its stored slide images */
   deleteDeck(deckId: string): Promise<void>
+  /** Deletes a single slide image file from disk (or revokes its blob URL) */
+  deleteSlideFile(deckId: string, imagePath?: string): Promise<void>
   /** Converts a PPTX presentation to slide images on Windows */
   convertPptx(
     deckId: string,

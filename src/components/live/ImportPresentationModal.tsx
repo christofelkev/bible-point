@@ -28,6 +28,7 @@ export function ImportPresentationModal({ isOpen, onClose, onImportComplete }: P
   const [fileType, setFileType] = useState<'pdf' | 'pptx' | null>(null)
   const [pdfSummary, setPdfSummary] = useState<PdfDocumentSummary | null>(null)
   const [orientationMode, setOrientationMode] = useState<PdfOrientationHandling>('split')
+  const [safeMarginPercent, setSafeMarginPercent] = useState<0 | 3 | 5>(0)
   const [loading, setLoading] = useState(false)
   const [progressMsg, setProgressMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -78,7 +79,7 @@ export function ImportPresentationModal({ isOpen, onClose, onImportComplete }: P
       if (fileType === 'pdf') {
         const deck = await importPdfToDeck(
           selectedFile,
-          { orientationHandling: orientationMode, scale: 2.0 },
+          { orientationHandling: orientationMode, scale: 2.0, safeMarginPercent },
           (_curr, _total, msg) => setProgressMsg(msg),
         )
         onImportComplete(deck)
@@ -115,6 +116,7 @@ export function ImportPresentationModal({ isOpen, onClose, onImportComplete }: P
     setSelectedFile(null)
     setFileType(null)
     setPdfSummary(null)
+    setSafeMarginPercent(0)
     setErrorMsg(null)
     setProgressMsg('')
     onClose()
@@ -320,6 +322,40 @@ export function ImportPresentationModal({ isOpen, onClose, onImportComplete }: P
                       </button>
                     </div>
                   )}
+
+                  {/* Safe Margin Selector (Anti-Overscan) */}
+                  <div className="pt-1 flex flex-col gap-1.5">
+                    <span
+                      className="text-xs font-semibold text-ink-200"
+                      title="Tambahkan jarak aman di keempat sisi agar teks tepi tidak terpotong oleh overscan proyektor atau TV"
+                    >
+                      Margin Aman Tepi (Anti-Crop Proyektor)
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { value: 0, label: '0% (Penuh)' },
+                          { value: 3, label: '3% (Aman)' },
+                          { value: 5, label: '5% (Ekstra)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          title="Tambahkan jarak aman di keempat sisi agar teks tepi tidak terpotong oleh overscan proyektor atau TV"
+                          onClick={() => setSafeMarginPercent(opt.value)}
+                          className={clsx(
+                            'px-3 py-2 rounded-lg border text-xs font-medium transition text-center',
+                            safeMarginPercent === opt.value
+                              ? 'bg-amber-500/15 border-amber-500/60 text-amber-300 ring-1 ring-amber-500/30'
+                              : 'bg-ink-800/40 border-ink-700/80 text-ink-300 hover:bg-ink-800 hover:text-white',
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 

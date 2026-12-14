@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand'
 import type { AppState, PresentationSlice, PlaylistItem } from '../types'
+import type { PresentationDeck } from '../../types/presentation'
 import type { ProjectionSlide } from '../../types/projection'
 import { presentationStore } from '../../services/presentation'
 import { nextId } from '../utils'
@@ -28,11 +29,48 @@ export const createPresentationSlice: StateCreator<AppState, [], [], Presentatio
   },
 
   async deleteDeck(id) {
+    const removedDeck = get().presentations.find((d) => d.id === id)
+    if (removedDeck) {
+      get().syncDeckChanges({ ...removedDeck, slides: [], slideCount: 0 })
+    }
     const list = get().presentations.filter((d) => d.id !== id)
     const nextActive = get().activeDeckId === id ? (list[0]?.id ?? null) : get().activeDeckId
     set({ presentations: list, activeDeckId: nextActive })
     await presentationStore.save(list)
     await presentationStore.deleteDeck(id)
+  },
+
+  async deleteDeckSlide(deckId, slideId) {
+    const decks = get().presentations
+    const deck = decks.find((d) => d.id === deckId)
+    if (!deck) return
+
+    const removed = deck.slides.find((s) => s.id === slideId)
+    if (!removed) return
+
+    if (deck.slides.length <= 1) {
+      await get().deleteDeck(deckId)
+      return
+    }
+
+    const nextSlides = deck.slides
+      .filter((s) => s.id !== slideId)
+      .map((s, i) => ({ ...s, index: i }))
+
+    const updatedDeck: PresentationDeck = {
+      ...deck,
+      slides: nextSlides,
+      slideCount: nextSlides.length,
+    }
+
+    const list = decks.map((d) => (d.id === deckId ? updatedDeck : d))
+    set({ presentations: list })
+    await presentationStore.save(list)
+    await presentationStore.deleteSlideFile(
+      deckId,
+      removed.imagePath ?? (removed.imageUrl.startsWith('blob:') ? removed.imageUrl : undefined),
+    )
+    get().syncDeckChanges(updatedDeck)
   },
 
   setActiveDeckId(id) {

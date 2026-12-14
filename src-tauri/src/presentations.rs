@@ -70,6 +70,79 @@ pub fn delete_deck(app_data_dir: &Path, deck_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Deletes a single slide PNG inside `deck_dir(app_data_dir, deck_id)`.
+///
+/// Canonicalizes paths to reject any path-traversal or file outside the deck directory.
+pub fn delete_slide(app_data_dir: &Path, deck_id: &str, slide_path: &str) -> Result<(), String> {
+    let dir = deck_dir(app_data_dir, deck_id);
+    if dir == decks_dir(app_data_dir) {
+        return Err("id deck tidak valid".into());
+    }
+
+    let trimmed = slide_path.trim();
+    if trimmed.is_empty() {
+        return Err("jalur slide tidak boleh kosong".into());
+    }
+
+    let target = Path::new(trimmed);
+
+    // Reject explicit parent traversal segments early even before filesystem checks
+    if target
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("akses ditolak: jalur slide tidak valid".into());
+    }
+
+    if std::fs::symlink_metadata(target).is_ok() {
+        if !dir.exists() {
+            return Err("akses ditolak: berkas slide berada di luar folder deck".into());
+        }
+        let canon_dir = std::fs::canonicalize(&dir)
+            .map_err(|e| format!("gagal memverifikasi folder deck: {e}"))?;
+        let canon_target = std::fs::canonicalize(target)
+            .map_err(|e| format!("jalur slide tidak valid: {e}"))?;
+
+        if !canon_target.starts_with(&canon_dir) || canon_target == canon_dir {
+            return Err("akses ditolak: berkas slide berada di luar folder deck".into());
+        }
+
+        let is_png = canon_target
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if !is_png || !canon_target.is_file() {
+            return Err("akses ditolak: hanya berkas gambar slide PNG yang dapat dihapus".into());
+        }
+
+        std::fs::remove_file(&canon_target)
+            .map_err(|e| format!("gagal menghapus gambar slide: {e}"))?;
+        return Ok(());
+    }
+
+    // File does not exist on disk: still verify its parent directory is inside deck_dir
+    if dir.exists() {
+        let canon_dir = std::fs::canonicalize(&dir)
+            .map_err(|e| format!("gagal memverifikasi folder deck: {e}"))?;
+        if let Some(parent) = target.parent() {
+            if parent.exists() {
+                let canon_parent = std::fs::canonicalize(parent)
+                    .map_err(|e| format!("jalur slide tidak valid: {e}"))?;
+                if canon_parent.starts_with(&canon_dir) {
+                    return Ok(());
+                }
+            }
+        }
+        return Err("akses ditolak: berkas slide berada di luar folder deck".into());
+    }
+
+    if !target.starts_with(&dir) {
+        return Err("akses ditolak: berkas slide berada di luar folder deck".into());
+    }
+
+    Ok(())
+}
+
 /// Converts a PPTX presentation file to slide images on Windows using PowerPoint COM automation.
 #[cfg(target_os = "windows")]
 pub fn convert_pptx(
@@ -206,6 +279,47 @@ mod tests {
 
         delete_deck(&dir, "deck-123").unwrap();
         assert!(!deck_dir(&dir, "deck-123").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_slide_valid_and_rejects_outside_deck_dir() {
+        let dir = std::env::temp_dir().join("bp-pres-test-delete-slide");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let slide0 = save_slide(&dir, "deck-abc", 0, b"png-0").unwrap();
+        let slide1 = save_slide(&dir, "deck-abc", 1, b"png-1").unwrap();
+        let other_slide = save_slide(&dir, "deck-other", 0, b"png-other").unwrap();
+        let outside_file = dir.join("outside.png");
+        std::fs::write(&outside_file, b"outside").unwrap();
+
+        // Valid deletion inside deck_dir
+        delete_slide(&dir, "deck-abc", slide0.to_str().unwrap()).unwrap();
+        assert!(!slide0.exists());
+        assert!(slide1.exists());
+
+        // Deleting already-missing file inside deck_dir succeeds idempotently
+        delete_slide(&dir, "deck-abc", slide0.to_str().unwrap()).unwrap();
+
+        // Reject file outside deck_dir (in root app_data_dir)
+        assert!(delete_slide(&dir, "deck-abc", outside_file.to_str().unwrap()).is_err());
+        assert!(outside_file.exists());
+
+        // Reject file belonging to another deck
+        assert!(delete_slide(&dir, "deck-abc", other_slide.to_str().unwrap()).is_err());
+        assert!(other_slide.exists());
+
+        // Reject parent directory traversal
+        let traversal = deck_dir(&dir, "deck-abc")
+            .join("..")
+            .join("deck-other")
+            .join("slide_0000.png");
+        assert!(delete_slide(&dir, "deck-abc", traversal.to_str().unwrap()).is_err());
+        assert!(other_slide.exists());
+
+        // Reject deck directory itself
+        assert!(delete_slide(&dir, "deck-abc", deck_dir(&dir, "deck-abc").to_str().unwrap()).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
