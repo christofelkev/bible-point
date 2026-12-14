@@ -1,4 +1,5 @@
-import type { Background, Theme } from '../../types/theme'
+import type { Background, MediaFolder, Theme } from '../../types/theme'
+import type { StageDisplayConfig } from '../../types/projection'
 import type { PlaylistItem } from '../../store/useAppStore'
 
 /**
@@ -29,13 +30,21 @@ export interface PersistedSettings {
   activeBookId: string
   activeChapter: number
   selectedMonitorId: string | null
+  stageMonitorId?: string | null
+  stageDisplay?: StageDisplayConfig
   workspaceMode?: 'bible' | 'live'
   mediaLibrary?: Background[]
+  mediaFolders?: MediaFolder[]
   sectionHotkeys?: Record<string, string>
   panelSizes?: {
     left?: number
     right?: number
     bottom?: number
+  }
+  panelCollapsed?: {
+    left?: boolean
+    right?: boolean
+    bottom?: boolean
   }
 }
 

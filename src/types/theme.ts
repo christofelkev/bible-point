@@ -7,9 +7,17 @@
 
 export type BackgroundKind = 'solid' | 'gradient' | 'image' | 'video' | 'camera'
 
+export interface MediaFolder {
+  id: string
+  name: string
+  /** Optional OS directory path on desktop for Smart Folder scanning/sync. */
+  linkedPath?: string
+}
+
 export interface SolidBackground {
   kind: 'solid'
   color: string
+  folderId?: string
 }
 
 export interface GradientBackground {
@@ -18,6 +26,7 @@ export interface GradientBackground {
   angle: number
   shape: 'linear' | 'radial'
   stops: Array<{ color: string; at: number }>
+  folderId?: string
 }
 
 export interface ImageBackground {
@@ -39,6 +48,7 @@ export interface ImageBackground {
    * This is what survives a restart; `src` is recomputed from it on load.
    */
   path?: string
+  folderId?: string
 }
 
 /**
@@ -55,6 +65,7 @@ export interface VideoBackground {
   fit: 'cover' | 'contain'
   label?: string
   path?: string
+  folderId?: string
   loop?: boolean
   paused?: boolean
   seekTime?: number
@@ -173,6 +184,8 @@ export interface StageLayout {
   textBoxBackground?: string
   /** Overall scale multiplier for text/lyrics inside the stage (0.5..2.0, defaults to 1). */
   textScale?: number
+  /** Scale multiplier for image/PDF presentation slides (0.8..1.0, defaults to 1) to protect against projector overscan. */
+  slideScale?: number
 }
 
 export type TransitionKind = 'none' | 'fade' | 'slide-up' | 'zoom'

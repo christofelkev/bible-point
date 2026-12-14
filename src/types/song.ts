@@ -1,4 +1,19 @@
 import type { ProjectionSlide } from './projection'
+import type { TextAlign, VerticalAlign } from './theme'
+
+export type SongPlacementPreset = 'default' | 'top' | 'middle' | 'bottom'
+
+/** Per-song or per-playlist quick typography & placement overrides (Word / ProPresenter style). */
+export interface TypographyQuickOverride {
+  fontFamily?: string
+  fontSrc?: string
+  fontPath?: string
+  size?: number
+  uppercase?: boolean
+  align?: TextAlign
+  verticalAlign?: VerticalAlign
+  placementPreset?: SongPlacementPreset
+}
 
 /** A distinct section of a song (e.g. Verse 1, Chorus, Bridge) */
 export interface SongSection {
@@ -26,6 +41,8 @@ export interface Song {
   defaultBackgroundPath?: string
   /** Pre-compiled projection slides ready to be sent to stage */
   slides: ProjectionSlide[]
+  /** Quick per-song typography & placement override */
+  typographyOverride?: TypographyQuickOverride
   createdAt?: string
   updatedAt?: string
 }

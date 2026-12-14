@@ -26,10 +26,14 @@ function snapshot(state: ReturnType<typeof useAppStore.getState>): PersistedSett
     activeBookId: state.activeBookId,
     activeChapter: state.activeChapter,
     selectedMonitorId: state.selectedMonitorId,
+    stageMonitorId: state.stageMonitorId,
+    stageDisplay: state.stageDisplay,
     workspaceMode: state.workspaceMode,
     mediaLibrary: state.mediaLibrary,
+    mediaFolders: state.mediaFolders,
     sectionHotkeys: state.sectionHotkeys,
     panelSizes: state.panelSizes,
+    panelCollapsed: state.panelCollapsed,
   }
 }
 

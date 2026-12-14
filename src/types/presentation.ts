@@ -7,6 +7,7 @@ export type PdfOrientationHandling =
 export interface PdfImportOptions {
   orientationHandling: PdfOrientationHandling
   scale?: number // Default 1.5 or 2.0
+  safeMarginPercent?: 0 | 3 | 5
 }
 
 export interface PresentationSlideItem {

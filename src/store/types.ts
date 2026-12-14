@@ -1,9 +1,9 @@
 import type { Book, SearchResult, Translation, Verse } from '../types/bible'
-import type { Background, Theme, Typography, StageLayout, Overlay, Transition } from '../types/theme'
-import type { AppWorkspaceMode, ProjectionMode, ProjectionSlide } from '../types/projection'
+import type { Background, MediaFolder, Theme, Typography, StageLayout, Overlay, Transition } from '../types/theme'
+import type { AppWorkspaceMode, ProjectionMode, ProjectionSlide, StageDisplayConfig } from '../types/projection'
 import type { InstallProgress, SideloadMeta } from '../services/bible'
 import type { MonitorInfo } from '../services/projection'
-import type { Song, SongFolder, SongPlaylist } from '../types/song'
+import type { Song, SongFolder, SongPlaylist, TypographyQuickOverride } from '../types/song'
 import type { PresentationDeck } from '../types/presentation'
 
 export type PlaylistItemKind = 'bible' | 'song' | 'presentation'
@@ -14,25 +14,34 @@ export interface PanelSizes {
   bottom: number
 }
 
+export interface PanelCollapsed {
+  left: boolean
+  right: boolean
+  bottom: boolean
+}
+
 export const DEFAULT_PANEL_SIZES: PanelSizes = {
   left: 280,
   right: 320,
   bottom: 160,
 }
 
-export const PANEL_CONSTRAINTS = {
-  left: { min: 180, max: 480 },
-  right: { min: 260, max: 540 },
-  bottom: { min: 42, max: 360 },
+export const DEFAULT_PANEL_COLLAPSED: PanelCollapsed = {
+  left: false,
+  right: false,
+  bottom: false,
 }
 
-/** Per-item typography override stored on a playlist entry (Ala ProPresenter). */
-export interface PlaylistTypographyOverride {
-  fontFamily?: string
-  fontSrc?: string
-  fontPath?: string
-  size?: number
+export const PANEL_CONSTRAINTS = {
+  left: { min: 160, max: 480, collapseThreshold: 105 },
+  right: { min: 220, max: 540, collapseThreshold: 140 },
+  bottom: { min: 42, max: 360, collapseThreshold: 24 },
 }
+
+export const MIN_CENTER_WIDTH = 280
+
+/** Per-item typography override stored on a playlist entry (Ala ProPresenter). */
+export type PlaylistTypographyOverride = TypographyQuickOverride
 
 /** One entry in the unified service order (Scripture, Song, or Presentation). */
 export interface PlaylistItem {
@@ -47,7 +56,7 @@ export interface PlaylistItem {
   /** Theme override; falls back to the active theme when absent. */
   themeId?: string
   backgroundOverride?: Background
-  /** Per-item font family and size override; merged on top of the item's theme. */
+  /** Per-item font, size, uppercase, and placement override; merged on top of the item's theme. */
   typographyOverride?: PlaylistTypographyOverride
 }
 
@@ -98,6 +107,8 @@ export interface SongSlice {
   deleteSong: (id: string) => Promise<void>
   setActiveSongId: (id: string | null) => void
   setSectionHotkeys: (hotkeys: Record<string, string>) => void
+  updateSongTypography: (songId: string, patch: TypographyQuickOverride) => Promise<void>
+  resetSongTypography: (songId: string) => Promise<void>
   loadLibraryTree: () => Promise<void>
   createSongFolder: (name: string) => Promise<string>
   renameSongFolder: (id: string, name: string) => Promise<void>
@@ -119,6 +130,7 @@ export interface PresentationSlice {
   loadPresentations: () => Promise<void>
   saveDeck: (deck: PresentationDeck) => Promise<void>
   deleteDeck: (deckId: string) => Promise<void>
+  deleteDeckSlide: (deckId: string, slideId: string) => Promise<void>
   setActiveDeckId: (id: string | null) => void
   addDeckToPlaylist: (deck: PresentationDeck) => void
 }
@@ -128,6 +140,8 @@ export interface ThemeSlice {
   activeThemeId: string
   theme: Theme
   mediaLibrary: Background[]
+  mediaFolders: MediaFolder[]
+  activeMediaFolderId: string | null
 
   applyTheme: (id: string) => void
   patchTheme: (patch: Partial<Theme>) => void
@@ -140,6 +154,13 @@ export interface ThemeSlice {
   setVideoPlayback: (patch: { paused?: boolean; loop?: boolean; seekTime?: number }) => void
   addMediaAsset: (background: Background) => void
   removeMediaAsset: (index: number) => void
+  createMediaFolder: (name: string, linkedPath?: string) => string
+  renameMediaFolder: (id: string, name: string) => void
+  deleteMediaFolder: (id: string) => void
+  setActiveMediaFolderId: (id: string | null) => void
+  moveMediaAssetToFolder: (index: number, folderId: string | undefined) => void
+  importMediaFolderPath: (folderId?: string, folderPath?: string) => Promise<number>
+  syncSmartMediaFolder: (folderId: string) => Promise<number>
   saveThemeAsPreset: (name: string) => void
   deleteTheme: (id: string) => void
   exportThemePresets: () => Promise<string | null>
@@ -155,9 +176,12 @@ export interface ProjectionSlice {
   liveBackgroundOverride: Background | null
   revision: number
   outputOpen: boolean
+  stageOpen: boolean
   isDesktop: boolean
   monitors: MonitorInfo[]
   selectedMonitorId: string | null
+  stageMonitorId: string | null
+  stageDisplay: StageDisplayConfig
   playlist: PlaylistItem[]
   activePlaylistId: string | null
 
@@ -170,8 +194,12 @@ export interface ProjectionSlice {
   publish: () => void
   refreshMonitors: () => Promise<void>
   setSelectedMonitor: (id: string) => void
+  setStageMonitor: (id: string) => void
   openOutput: () => Promise<void>
   closeOutput: () => Promise<void>
+  openStage: () => Promise<void>
+  closeStage: () => Promise<void>
+  patchStageDisplay: (patch: Partial<StageDisplayConfig>) => void
   addToPlaylist: (verses?: Verse[]) => void
   addSongToPlaylist: (song: Song) => void
   removeFromPlaylist: (id: string) => void
@@ -180,6 +208,7 @@ export interface ProjectionSlice {
   updatePlaylistItemTypography: (id: string, patch: PlaylistTypographyOverride) => void
   resetPlaylistItemTypography: (id: string) => void
   syncSongChanges: (song: Song, prevSlides?: ProjectionSlide[]) => void
+  syncDeckChanges: (deck: PresentationDeck) => void
   clearPlaylist: () => void
 }
 
@@ -188,6 +217,7 @@ export interface LayoutSlice {
   presentationSubTab: 'songs' | 'presentations'
   panelTab: PanelTab
   panelSizes: PanelSizes
+  panelCollapsed: PanelCollapsed
 
   setWorkspaceMode: (mode: AppWorkspaceMode) => void
   setPresentationSubTab: (tab: 'songs' | 'presentations') => void
@@ -195,6 +225,9 @@ export interface LayoutSlice {
   setPanelSize: (panel: 'left' | 'right' | 'bottom', size: number) => void
   adjustPanelSize: (panel: 'left' | 'right' | 'bottom', delta: number) => void
   resetPanelSize: (panel: 'left' | 'right' | 'bottom') => void
+  togglePanelCollapse: (panel: 'left' | 'right' | 'bottom') => void
+  setPanelCollapsed: (panel: 'left' | 'right' | 'bottom', collapsed: boolean) => void
+  clampPanelsToViewport: (viewportWidth: number) => void
 }
 
 export type AppState = BibleSlice &

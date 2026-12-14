@@ -40,12 +40,33 @@ export interface ProjectionSlide {
   imagePath?: string
 }
 
-/** The complete snapshot the output window needs in order to render. */
+/** Configuration for the secondary Stage / Worship Leader confidence monitor (`#/stage`). */
+export interface StageDisplayConfig {
+  mode: 'confidence' | 'mirror-clean'
+  showClock: boolean
+  showNextSlide: boolean
+  /** Font scale multiplier on the Stage/WL screen (0.7..1.6, default 1.0). */
+  fontSizeScale: number
+}
+
+export const DEFAULT_STAGE_DISPLAY_CONFIG: StageDisplayConfig = {
+  mode: 'confidence',
+  showClock: true,
+  showNextSlide: true,
+  fontSizeScale: 1.0,
+}
+
+/** The complete snapshot the output and stage windows need in order to render. */
 export interface ProjectionState {
   mode: ProjectionMode
   verses: Verse[]
   slide?: ProjectionSlide | null
+  /** Next lyric/presentation slide shown on the WL Stage Confidence Monitor. */
+  nextSlide?: ProjectionSlide | null
+  /** Next verse preview text when projecting Scripture. */
+  nextLabel?: string
   theme: Theme
+  stageDisplay?: StageDisplayConfig
   /** Increments on every push so the stage can retrigger its transition. */
   revision: number
 }
