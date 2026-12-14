@@ -13,12 +13,23 @@ const MAX_BYTES: Record<AssetKind, number> = {
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif']
 const VIDEO_EXTENSIONS = ['mp4', 'webm']
 
+export interface ScannedMediaEntry {
+  fileName: string
+  path: string
+  kind: string
+}
+
 function extensionOf(name: string): string {
   return name.split('.').pop()?.toLowerCase() ?? ''
 }
 
 export function isVideoFile(name: string): boolean {
   return VIDEO_EXTENSIONS.includes(extensionOf(name))
+}
+
+export function isSupportedMediaFile(name: string): boolean {
+  const ext = extensionOf(name)
+  return IMAGE_EXTENSIONS.includes(ext) || VIDEO_EXTENSIONS.includes(ext)
 }
 
 /**
@@ -64,6 +75,48 @@ export async function importBackgroundFile(file: File): Promise<Background> {
   const kind = isVideoFile(file.name) ? 'video' : 'image'
 
   return { kind, src, path, fit: 'cover', label: file.name }
+}
+
+/** Opens the native folder picker for background media (desktop only). */
+export async function pickMediaFolderDialog(): Promise<string | null> {
+  if (!isTauri()) {
+    throw new Error('Pemilihan folder langsung hanya tersedia di aplikasi desktop.')
+  }
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: 'Pilih Folder Latar Belakang',
+  })
+  return typeof selected === 'string' && selected.length > 0 ? selected : null
+}
+
+/**
+ * Scans a local OS folder (or opens the native folder picker first) and
+ * imports all supported background images/videos into app storage.
+ */
+export async function importMediaFolderViaDialog(
+  existingFolderPath?: string,
+): Promise<{ folderPath: string; items: Background[] } | null> {
+  if (!isTauri()) {
+    throw new Error('Pemindaian folder hanya tersedia di aplikasi desktop. Gunakan pilih folder browser.')
+  }
+
+  const folderPath = existingFolderPath?.trim() || (await pickMediaFolderDialog())
+  if (!folderPath) return null
+
+  const { invoke, convertFileSrc } = await import('@tauri-apps/api/core')
+  const entries = await invoke<ScannedMediaEntry[]>('scan_media_folder', { folderPath })
+
+  const items: Background[] = entries.map((entry) => ({
+    kind: entry.kind === 'video' ? 'video' : 'image',
+    src: convertFileSrc(entry.path),
+    path: entry.path,
+    fit: 'cover',
+    label: entry.fileName,
+  }))
+
+  return { folderPath, items }
 }
 
 /**

@@ -1,6 +1,16 @@
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+
+/// Metadata for a media file imported via folder scanning.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedMediaEntry {
+    pub file_name: String,
+    pub path: String,
+    pub kind: String,
+}
 
 /// Kinds of operator-supplied file the app stores a copy of.
 ///
@@ -114,6 +124,94 @@ pub fn prune(dir: &Path, keep: &[String]) -> Result<usize, String> {
     Ok(removed)
 }
 
+fn collect_folder_files(dir: &Path, sub_depth: usize, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("gagal membaca folder: {e}"))?;
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort_by_key(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    });
+
+    for path in paths {
+        if path.is_file() {
+            out.push(path);
+        } else if path.is_dir() && sub_depth > 0 {
+            collect_folder_files(&path, sub_depth - 1, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Scans an operator folder (top-level plus 1 subfolder level) and imports
+/// supported background images/videos into `app_media_dir`.
+///
+/// Files exceeding `max_bytes` or having unsupported extensions are skipped;
+/// identical file contents are deduplicated by `import_asset`.
+pub fn scan_and_import_folder(
+    app_media_dir: &Path,
+    folder_path: &Path,
+    max_bytes: u64,
+) -> Result<Vec<ScannedMediaEntry>, String> {
+    if !folder_path.is_dir() {
+        return Err("folder tidak ditemukan atau bukan direktori".to_string());
+    }
+
+    let mut candidates = Vec::new();
+    collect_folder_files(folder_path, 1, &mut candidates)?;
+
+    let mut seen_paths = HashSet::new();
+    let mut imported = Vec::new();
+
+    for path in candidates {
+        let Some(ext) = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .filter(|e| AssetKind::Background.allowed().contains(&e.as_str()))
+        else {
+            continue;
+        };
+
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.len() > max_bytes {
+            continue;
+        }
+
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if bytes.len() as u64 > max_bytes {
+            continue;
+        }
+
+        let Some(file_name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else {
+            continue;
+        };
+
+        let stored = import_asset(app_media_dir, AssetKind::Background, &file_name, &bytes)?;
+        if seen_paths.insert(stored.clone()) {
+            let kind = if ext == "mp4" || ext == "webm" {
+                "video"
+            } else {
+                "image"
+            }
+            .to_string();
+
+            imported.push(ScannedMediaEntry {
+                file_name,
+                path: stored.to_string_lossy().into_owned(),
+                kind,
+            });
+        }
+    }
+
+    Ok(imported)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +288,40 @@ mod tests {
     #[test]
     fn prune_on_a_missing_directory_is_not_an_error() {
         assert_eq!(prune(&scratch("bp-media-absent"), &[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn scan_and_import_folder_imports_valid_skips_unsupported_and_deduplicates() {
+        let app_dir = scratch("bp-media-scan-dst");
+        let src_dir = scratch("bp-media-scan-src");
+        let sub_dir = src_dir.join("sub");
+        let deep_dir = sub_dir.join("deep");
+        std::fs::create_dir_all(&deep_dir).unwrap();
+
+        std::fs::write(src_dir.join("01_sunset.png"), b"png-bytes").unwrap();
+        std::fs::write(src_dir.join("02_loop.mp4"), b"mp4-bytes").unwrap();
+        std::fs::write(src_dir.join("03_notes.txt"), b"ignored").unwrap();
+        std::fs::write(src_dir.join("04_too_big.jpg"), b"1234567890123").unwrap();
+        // Identical content to 01_sunset.png in a 1-level subfolder
+        std::fs::write(sub_dir.join("05_dup.PNG"), b"png-bytes").unwrap();
+        std::fs::write(sub_dir.join("06_nested.webp"), b"webp-bytes").unwrap();
+        // 2 subfolder levels deep should be ignored
+        std::fs::write(deep_dir.join("07_deep.jpg"), b"deep-bytes").unwrap();
+
+        // Non-directory error
+        assert!(scan_and_import_folder(&app_dir, &src_dir.join("01_sunset.png"), 12).is_err());
+
+        let entries = scan_and_import_folder(&app_dir, &src_dir, 12).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].file_name, "01_sunset.png");
+        assert_eq!(entries[0].kind, "image");
+        assert_eq!(entries[1].file_name, "02_loop.mp4");
+        assert_eq!(entries[1].kind, "video");
+        assert_eq!(entries[2].file_name, "06_nested.webp");
+        assert_eq!(entries[2].kind, "image");
+        assert_eq!(std::fs::read_dir(&app_dir).unwrap().count(), 3);
+
+        let _ = std::fs::remove_dir_all(&app_dir);
+        let _ = std::fs::remove_dir_all(&src_dir);
     }
 }

@@ -1,15 +1,38 @@
 import type { StateCreator } from 'zustand'
 import type { AppState, ThemeSlice } from '../types'
-import type { Theme } from '../../types/theme'
+import type { Background, MediaFolder, Theme } from '../../types/theme'
 import { BUILTIN_THEMES } from '../../data/presets'
 import { exportPresets, importPresets } from '../../services/presets'
+import { importMediaFolderViaDialog } from '../../services/media'
 import { cloneTheme } from '../utils'
+
+function mediaDedupKey(bg: Background): string | null {
+  if (bg.kind === 'image' || bg.kind === 'video') {
+    return bg.path || bg.src || null
+  }
+  return null
+}
+
+function getFolderId(bg: Background): string | undefined {
+  return 'folderId' in bg ? bg.folderId : undefined
+}
+
+function assignFolderId(bg: Background, folderId: string | undefined): Background {
+  if (bg.kind === 'camera') return bg
+  if (folderId === undefined) {
+    const { folderId: _removed, ...rest } = bg
+    return rest as Background
+  }
+  return { ...bg, folderId }
+}
 
 export const createThemeSlice: StateCreator<AppState, [], [], ThemeSlice> = (set, get) => ({
   themes: BUILTIN_THEMES.map(cloneTheme),
   activeThemeId: BUILTIN_THEMES[0].id,
   theme: cloneTheme(BUILTIN_THEMES[0]),
   mediaLibrary: [],
+  mediaFolders: [],
+  activeMediaFolderId: null,
 
   applyTheme(id) {
     const preset = get().themes.find((t) => t.id === id)
@@ -88,6 +111,87 @@ export const createThemeSlice: StateCreator<AppState, [], [], ThemeSlice> = (set
     const next = [...mediaLibrary]
     next.splice(index, 1)
     set({ mediaLibrary: next })
+  },
+
+  createMediaFolder(name, linkedPath) {
+    const cleanName = name.trim() || 'Folder Baru'
+    const id = `mf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const folder: MediaFolder = linkedPath
+      ? { id, name: cleanName, linkedPath }
+      : { id, name: cleanName }
+    set({
+      mediaFolders: [...get().mediaFolders, folder],
+      activeMediaFolderId: id,
+    })
+    return id
+  },
+
+  renameMediaFolder(id, name) {
+    const cleanName = name.trim()
+    if (!cleanName) return
+    set({
+      mediaFolders: get().mediaFolders.map((f) => (f.id === id ? { ...f, name: cleanName } : f)),
+    })
+  },
+
+  deleteMediaFolder(id) {
+    const { mediaFolders, mediaLibrary, activeMediaFolderId } = get()
+    set({
+      mediaFolders: mediaFolders.filter((f) => f.id !== id),
+      mediaLibrary: mediaLibrary.map((bg) =>
+        getFolderId(bg) === id ? assignFolderId(bg, undefined) : bg,
+      ),
+      activeMediaFolderId: activeMediaFolderId === id ? null : activeMediaFolderId,
+    })
+  },
+
+  setActiveMediaFolderId(id) {
+    set({ activeMediaFolderId: id })
+  },
+
+  moveMediaAssetToFolder(index, folderId) {
+    const { mediaLibrary } = get()
+    if (index < 0 || index >= mediaLibrary.length) return
+    const next = [...mediaLibrary]
+    next[index] = assignFolderId(next[index], folderId)
+    set({ mediaLibrary: next })
+  },
+
+  async importMediaFolderPath(folderId, folderPath) {
+    const resolvedPath =
+      folderPath ??
+      (folderId ? get().mediaFolders.find((f) => f.id === folderId)?.linkedPath : undefined)
+
+    const result = await importMediaFolderViaDialog(resolvedPath)
+    if (!result) return 0
+
+    const targetFolderId = folderId
+    const existingKeys = new Set<string>()
+    for (const bg of get().mediaLibrary) {
+      if (getFolderId(bg) === targetFolderId) {
+        const key = mediaDedupKey(bg)
+        if (key) existingKeys.add(key)
+      }
+    }
+
+    const added: Background[] = []
+    for (const item of result.items) {
+      const key = mediaDedupKey(item)
+      if (key && existingKeys.has(key)) continue
+      if (key) existingKeys.add(key)
+      added.push(assignFolderId(item, targetFolderId))
+    }
+
+    if (added.length > 0) {
+      set({ mediaLibrary: [...added, ...get().mediaLibrary] })
+    }
+    return added.length
+  },
+
+  async syncSmartMediaFolder(folderId) {
+    const folder = get().mediaFolders.find((f) => f.id === folderId)
+    if (!folder?.linkedPath) return 0
+    return get().importMediaFolderPath(folder.id, folder.linkedPath)
   },
 
   saveThemeAsPreset(name) {
