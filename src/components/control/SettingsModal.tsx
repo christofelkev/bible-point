@@ -54,7 +54,7 @@ const DOT_COLORS: Record<string, string> = {
   rose: 'bg-rose-400',
 }
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.3.0'
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.3.1'
 
 export function SettingsModal({ isOpen, onClose }: Props) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('general')
