@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { Search, CornerDownLeft, BookOpen, Radio, Settings, Maximize2, Minimize2, X } from 'lucide-react'
+import {
+  Search,
+  CornerDownLeft,
+  BookOpen,
+  Radio,
+  Settings,
+  Maximize2,
+  Minimize2,
+  X,
+  ArrowDownToLine,
+} from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
 import { bibleSource } from '../../services/bible'
+import { checkForUpdate, type AvailableUpdate } from '../../services/updater'
 import { Select } from '../ui/controls'
 import { OutputButton } from './OutputButton'
-import { SettingsModal } from './SettingsModal'
+import { SettingsModal, type SettingsTab } from './SettingsModal'
 import { isAppFullscreen, toggleAppFullscreen } from '../../services/platform'
 
 /**
@@ -36,7 +47,22 @@ export function TopBar() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [flash, setFlash] = useState<'none' | 'miss'>('none')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdate | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+
+  // Silent startup check: never interrupts offline Sunday services.
+  useEffect(() => {
+    let active = true
+    void checkForUpdate()
+      .then((found) => {
+        if (active && found) setAvailableUpdate(found)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     void isAppFullscreen().then(setIsFullscreen)
@@ -238,6 +264,21 @@ export function TopBar() {
       ) : null}
 
       <div className="ml-auto flex items-center gap-1.5 md:gap-2 shrink-0">
+        {availableUpdate && (
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsTab('data')
+              setIsSettingsOpen(true)
+            }}
+            title={`Update v${availableUpdate.version} tersedia — klik untuk memasang`}
+            className="h-8 px-2.5 shrink-0 rounded-lg border border-brand-500/40 bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowDownToLine size={13} />
+            <span className="hidden md:inline">Update v{availableUpdate.version}</span>
+          </button>
+        )}
+
         <button
           onClick={handleToggleFullscreen}
           title={isFullscreen ? 'Mode Jendela (F11)' : 'Layar Penuh (F11)'}
@@ -247,7 +288,10 @@ export function TopBar() {
         </button>
 
         <button
-          onClick={() => setIsSettingsOpen(true)}
+          onClick={() => {
+            setSettingsTab('general')
+            setIsSettingsOpen(true)
+          }}
           title="Pengaturan"
           className="h-8 w-8 shrink-0 rounded-lg border border-ink-800 bg-ink-950 hover:bg-ink-900 text-ink-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
         >
@@ -257,10 +301,16 @@ export function TopBar() {
         <OutputButton />
       </div>
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-      />
+      {isSettingsOpen && (
+        <SettingsModal
+          key={settingsTab}
+          isOpen
+          onClose={() => setIsSettingsOpen(false)}
+          initialTab={settingsTab}
+          availableUpdate={availableUpdate}
+          onUpdateFound={setAvailableUpdate}
+        />
+      )}
     </header>
   )
 }

@@ -12,19 +12,25 @@ import {
   RefreshCw,
   Download,
   Upload,
+  ArrowDownToLine,
+  Loader2,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
 import { DEFAULT_SONG_GROUPS, DEFAULT_SECTION_HOTKEYS } from '../../data/songHotkeys'
-import { MAX_UI_ZOOM, MIN_UI_ZOOM } from '../../services/platform'
+import { MAX_UI_ZOOM, MIN_UI_ZOOM, isTauri } from '../../services/platform'
+import { checkForUpdate, type AvailableUpdate } from '../../services/updater'
 import { Button, Field, Segmented, Select, Slider, Toggle } from '../ui/controls'
 
 interface Props {
   isOpen: boolean
   onClose: () => void
+  initialTab?: SettingsTab
+  availableUpdate?: AvailableUpdate | null
+  onUpdateFound?: (update: AvailableUpdate | null) => void
 }
 
-type SettingsTab = 'general' | 'projection' | 'hotkeys' | 'data'
+export type SettingsTab = 'general' | 'projection' | 'hotkeys' | 'data'
 
 const TABS: Array<{ id: SettingsTab; label: string; icon: typeof SlidersHorizontal }> = [
   { id: 'general', label: 'Umum', icon: SlidersHorizontal },
@@ -56,11 +62,61 @@ const DOT_COLORS: Record<string, string> = {
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.3.2'
 
-export function SettingsModal({ isOpen, onClose }: Props) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general')
+export function SettingsModal({
+  isOpen,
+  onClose,
+  initialTab = 'general',
+  availableUpdate = null,
+  onUpdateFound,
+}: Props) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
   const [refreshingMonitors, setRefreshingMonitors] = useState(false)
   const [presetBusy, setPresetBusy] = useState(false)
   const [presetStatus, setPresetStatus] = useState<{ text: string; isError?: boolean } | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<{ text: string; isError?: boolean } | null>(null)
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true)
+    setUpdateStatus(null)
+    try {
+      const found = await checkForUpdate()
+      onUpdateFound?.(found)
+      if (!found) {
+        setUpdateStatus({
+          text: isTauri() ? 'Sudah versi terbaru' : 'Cek update hanya tersedia di aplikasi desktop',
+        })
+      } else {
+        setUpdateStatus({ text: `Update v${found.version} siap dipasang` })
+      }
+    } catch (err) {
+      setUpdateStatus({
+        text: `Gagal memeriksa update: ${err instanceof Error ? err.message : String(err)}`,
+        isError: true,
+      })
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate) return
+    setInstallingUpdate(true)
+    setUpdateProgress(0)
+    setUpdateStatus(null)
+    try {
+      await availableUpdate.installAndRelaunch((pct) => setUpdateProgress(pct))
+    } catch (err) {
+      setInstallingUpdate(false)
+      setUpdateProgress(null)
+      setUpdateStatus({
+        text: `Gagal memasang update: ${err instanceof Error ? err.message : String(err)}`,
+        isError: true,
+      })
+    }
+  }
 
   const uiZoom = useAppStore((s) => s.uiZoom)
   const setUiZoom = useAppStore((s) => s.setUiZoom)
@@ -479,10 +535,79 @@ export function SettingsModal({ isOpen, onClose }: Props) {
               </Field>
 
               <Field label="Versi">
-                <span className="inline-flex items-center h-6 px-2.5 rounded-md bg-ink-900 border border-ink-800 text-[11px] font-mono text-ink-300">
-                  v{APP_VERSION}
-                </span>
+                <div className="flex-1 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center h-6 px-2.5 rounded-md bg-ink-900 border border-ink-800 text-[11px] font-mono text-ink-300">
+                    v{APP_VERSION}
+                  </span>
+                  {availableUpdate ? (
+                    <Button
+                      size="sm"
+                      variant="brand"
+                      disabled={installingUpdate}
+                      onClick={() => void handleInstallUpdate()}
+                    >
+                      {installingUpdate ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <ArrowDownToLine size={12} />
+                      )}
+                      <span>
+                        {installingUpdate
+                          ? updateProgress != null
+                            ? `Mengunduh ${updateProgress}%…`
+                            : 'Memasang…'
+                          : `Update ke v${availableUpdate.version}`}
+                      </span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="solid"
+                      disabled={checkingUpdate || !isTauri()}
+                      onClick={() => void handleCheckUpdate()}
+                    >
+                      <RefreshCw size={12} className={checkingUpdate ? 'animate-spin' : ''} />
+                      <span>{checkingUpdate ? 'Memeriksa…' : 'Cek Update'}</span>
+                    </Button>
+                  )}
+                </div>
               </Field>
+
+              {installingUpdate && (
+                <div className="rounded-lg border border-ink-800 bg-ink-900 px-3 py-2">
+                  <div className="h-1.5 w-full rounded-full bg-ink-800 overflow-hidden">
+                    <div
+                      className="h-full bg-brand-500 transition-all"
+                      style={{ width: `${updateProgress ?? 100}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-ink-400">
+                    Aplikasi akan otomatis restart setelah pemasangan selesai. Data Alkitab, lagu, dan pengaturan tetap aman.
+                  </p>
+                </div>
+              )}
+
+              {availableUpdate && availableUpdate.body && !installingUpdate && (
+                <div className="rounded-lg border border-brand-500/25 bg-brand-500/5 px-3 py-2.5 max-h-28 overflow-y-auto">
+                  <div className="text-[11px] font-semibold text-brand-400 mb-1">
+                    Pembaruan v{availableUpdate.version} tersedia
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-ink-300 whitespace-pre-wrap">
+                    {availableUpdate.body}
+                  </p>
+                </div>
+              )}
+
+              {updateStatus && (
+                <p
+                  className={clsx(
+                    'text-[11px] font-medium',
+                    updateStatus.isError ? 'text-red-300' : 'text-emerald-300',
+                  )}
+                >
+                  {updateStatus.text}
+                </p>
+              )}
             </div>
           )}
         </div>
