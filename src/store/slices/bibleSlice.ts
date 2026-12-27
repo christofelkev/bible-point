@@ -1,6 +1,6 @@
 import type { StateCreator } from 'zustand'
 import type { AppState, BibleSlice } from '../types'
-import { bibleSource } from '../../services/bible'
+import { bibleSource, parseReferencePreview } from '../../services/bible'
 
 export const createBibleSlice: StateCreator<AppState, [], [], BibleSlice> = (set, get) => ({
   translations: [],
@@ -14,8 +14,12 @@ export const createBibleSlice: StateCreator<AppState, [], [], BibleSlice> = (set
   selection: [],
 
   searchQuery: '',
+  searchBookMatches: [],
+  searchReference: null,
+  searchReferencePreview: [],
   searchResults: [],
   searching: false,
+  scrollToVerse: null,
 
   installProgress: {},
   installError: {},
@@ -35,10 +39,19 @@ export const createBibleSlice: StateCreator<AppState, [], [], BibleSlice> = (set
     }
   },
 
-  async openChapter(bookId, chapter) {
+  async openChapter(bookId, chapter, focusVerse) {
     set({ activeBookId: bookId, activeChapter: chapter, loadingChapter: true })
     const chapterVerses = await bibleSource.getChapter(get().activeTranslationId, bookId, chapter)
-    set({ chapterVerses, loadingChapter: false, selection: [] })
+    set({
+      chapterVerses,
+      loadingChapter: false,
+      selection: focusVerse != null ? [focusVerse] : [],
+      scrollToVerse: focusVerse ?? null,
+    })
+  },
+
+  clearScrollToVerse() {
+    set({ scrollToVerse: null })
   },
 
   async stepChapter(delta) {
@@ -85,30 +98,109 @@ export const createBibleSlice: StateCreator<AppState, [], [], BibleSlice> = (set
     set({ selection: [] })
   },
 
-  async runSearch(query) {
-    set({ searchQuery: query })
-    if (query.trim().length < 2) {
-      set({ searchResults: [], searching: false })
+  setSearchPreview(query) {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      set({
+        searchQuery: query,
+        searchBookMatches: [],
+        searchReference: null,
+        searchReferencePreview: [],
+        searchResults: [],
+        searching: false,
+      })
       return
     }
-    set({ searching: true })
-    const results = await bibleSource.search(get().activeTranslationId, query)
+
+    const { bookMatches, reference } = parseReferencePreview(trimmed, get().books)
+    set({
+      searchQuery: query,
+      searchBookMatches: bookMatches,
+      searchReference: reference,
+      // Clear stale FTS results immediately when the query becomes a valid
+      // reference so "yoh " never stays stuck while typing "yoh 3:1".
+      searchResults: reference ? [] : get().searchResults,
+      searching: true,
+    })
+  },
+
+  async runSearch(query) {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      set({
+        searchQuery: '',
+        searchBookMatches: [],
+        searchReference: null,
+        searchReferencePreview: [],
+        searchResults: [],
+        searching: false,
+      })
+      return
+    }
+
+    const { bookMatches, reference } = parseReferencePreview(trimmed, get().books)
+    set({
+      searchQuery: query,
+      searchBookMatches: bookMatches,
+      searchReference: reference,
+      searching: true,
+    })
+
+    const translationId = get().activeTranslationId
+    if (!translationId) {
+      set({ searching: false })
+      return
+    }
+
+    if (reference) {
+      const verses = await bibleSource.getChapter(translationId, reference.bookId, reference.chapter)
+      if (get().searchQuery !== query) return
+
+      const preview =
+        reference.verseStart != null
+          ? verses.filter(
+              (v) =>
+                v.verse >= reference.verseStart! &&
+                v.verse <= (reference.verseEnd ?? reference.verseStart!),
+            )
+          : verses.slice(0, 20)
+
+      set({
+        searchReferencePreview: preview,
+        searchResults: [],
+        searching: false,
+      })
+      return
+    }
+
+    const results = await bibleSource.search(translationId, trimmed)
     // Discard results for a query the operator has already moved on from.
     if (get().searchQuery === query) {
-      set({ searchResults: results, searching: false })
+      set({
+        searchReferencePreview: [],
+        searchResults: results,
+        searching: false,
+      })
     }
   },
 
   clearSearch() {
-    set({ searchQuery: '', searchResults: [], searching: false })
+    set({
+      searchQuery: '',
+      searchBookMatches: [],
+      searchReference: null,
+      searchReferencePreview: [],
+      searchResults: [],
+      searching: false,
+    })
   },
 
   async jumpToReference(reference) {
     const verses = await bibleSource.lookupReference(get().activeTranslationId, reference)
     if (verses.length === 0) return false
     const first = verses[0]
-    await get().openChapter(first.bookId, first.chapter)
-    set({ selection: verses.map((v) => v.verse) })
+    await get().openChapter(first.bookId, first.chapter, first.verse)
+    set({ selection: verses.map((v) => v.verse), scrollToVerse: first.verse })
     return true
   },
 

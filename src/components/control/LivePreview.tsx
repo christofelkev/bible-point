@@ -36,6 +36,8 @@ export function LivePreview() {
   const activeSongId = useAppStore((s) => s.activeSongId)
   const revision = useAppStore((s) => s.revision)
   const outputOpen = useAppStore((s) => s.outputOpen)
+  const stageDisplay = useAppStore((s) => s.stageDisplay)
+  const countdown = useAppStore((s) => s.countdown)
   const showSafeArea = useAppStore((s) => s.showSafeArea)
   const setMode = useAppStore((s) => s.setMode)
   const stepLive = useAppStore((s) => s.stepLive)
@@ -81,7 +83,7 @@ export function LivePreview() {
           className="relative w-full aspect-video rounded-lg overflow-hidden border border-ink-700 bg-black"
         >
           <VerseStage
-            state={{ mode, verses: liveVerses, slide: liveSlide, theme: effectiveTheme, revision }}
+            state={{ mode, verses: liveVerses, slide: liveSlide, theme: effectiveTheme, stageDisplay, countdown, revision }}
             showSafeArea={showSafeArea}
           />
         </div>

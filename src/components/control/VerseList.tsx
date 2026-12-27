@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { BookMarked, ChevronLeft, ChevronRight, FileUp, ListPlus, Play, X, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { BookMarked, BookOpen, ChevronLeft, ChevronRight, FileUp, ListPlus, Play, X, Loader2 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
 import { Button } from '../ui/controls'
@@ -74,6 +74,8 @@ function ChapterReader() {
   const verses = useAppStore((s) => s.chapterVerses)
   const loading = useAppStore((s) => s.loadingChapter)
   const selection = useAppStore((s) => s.selection)
+  const scrollToVerse = useAppStore((s) => s.scrollToVerse)
+  const clearScrollToVerse = useAppStore((s) => s.clearScrollToVerse)
   const liveVerses = useAppStore((s) => s.liveVerses)
   const mode = useAppStore((s) => s.mode)
   const toggleVerse = useAppStore((s) => s.toggleVerse)
@@ -81,6 +83,17 @@ function ChapterReader() {
   const stepChapter = useAppStore((s) => s.stepChapter)
   const addToPlaylist = useAppStore((s) => s.addToPlaylist)
   const clearSelection = useAppStore((s) => s.clearSelection)
+
+  const verseRefs = useRef<Record<number, HTMLLIElement | null>>({})
+
+  useEffect(() => {
+    if (loading || scrollToVerse == null) return
+    const target = verseRefs.current[scrollToVerse]
+    if (target) {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      clearScrollToVerse()
+    }
+  }, [loading, scrollToVerse, verses, clearScrollToVerse])
 
   const book = books.find((b) => b.id === activeBookId)
   const liveNumbers = new Set(mode === 'live' ? liveVerses.map((v) => v.verse) : [])
@@ -129,7 +142,12 @@ function ChapterReader() {
               const selected = selection.includes(v.verse)
               const live = liveNumbers.has(v.verse)
               return (
-                <li key={v.verse}>
+                <li
+                  key={v.verse}
+                  ref={(el) => {
+                    verseRefs.current[v.verse] = el
+                  }}
+                >
                   <button
                     onClick={(e) => toggleVerse(v.verse, e.shiftKey)}
                     onDoubleClick={() => goLive([v])}
@@ -178,60 +196,168 @@ function ChapterReader() {
 
 function SearchResults({ results, loading }: { results: SearchResult[]; loading: boolean }) {
   const searchQuery = useAppStore((s) => s.searchQuery)
+  const searchBookMatches = useAppStore((s) => s.searchBookMatches)
+  const searchReference = useAppStore((s) => s.searchReference)
+  const searchReferencePreview = useAppStore((s) => s.searchReferencePreview)
+  const books = useAppStore((s) => s.books)
+  const isDesktop = useAppStore((s) => s.isDesktop)
   const goLive = useAppStore((s) => s.goLive)
   const openChapter = useAppStore((s) => s.openChapter)
   const clearSearch = useAppStore((s) => s.clearSearch)
+
+  const refBook = searchReference ? books.find((b) => b.id === searchReference.bookId) : undefined
+  const refLabel =
+    refBook && searchReference
+      ? `${refBook.name} ${searchReference.chapter}${
+          searchReference.verseStart != null
+            ? `:${searchReference.verseStart}${
+                searchReference.verseEnd && searchReference.verseEnd > searchReference.verseStart
+                  ? `-${searchReference.verseEnd}`
+                  : ''
+              }`
+            : ''
+        }`
+      : null
+
+  const hasAny =
+    searchBookMatches.length > 0 || searchReferencePreview.length > 0 || results.length > 0
 
   return (
     <>
       <div className="h-11 shrink-0 flex items-center gap-2 px-3 border-b border-ink-800">
         <h2 className="text-sm font-semibold tracking-tight">
-          Hasil pencarian
+          {refLabel ? `Referensi · ${refLabel}` : 'Hasil pencarian'}
           <span className="ml-2 text-[11px] font-normal text-ink-400 tabular-nums">
-            {loading ? '…' : `${results.length} ayat`}
+            {loading
+              ? '…'
+              : refLabel
+                ? `${searchReferencePreview.length} ayat`
+                : `${results.length} ayat`}
           </span>
         </h2>
         <div className="flex-1" />
+        {refLabel && searchReferencePreview.length > 0 && (
+          <Button size="sm" variant="brand" onClick={() => goLive(searchReferencePreview)}>
+            <Play size={12} /> Tayangkan
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={clearSearch}>
           <X size={13} /> Tutup
         </Button>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {loading ? (
-          <div className="h-full grid place-items-center text-ink-400">
+        {searchBookMatches.length > 0 && !refLabel && (
+          <section className="px-2 pt-2 pb-1 border-b border-ink-800/80">
+            <div className="px-2 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-400">
+              Kitab Cocok
+            </div>
+            <div className="flex flex-wrap gap-1.5 px-1 pb-1.5">
+              {searchBookMatches.map((book) => (
+                <button
+                  key={book.id}
+                  onClick={() => {
+                    clearSearch()
+                    void openChapter(book.id, 1)
+                  }}
+                  className="flex items-center gap-2 rounded-lg border border-ink-700 bg-ink-900 hover:border-brand-500/70 hover:bg-ink-850 px-3 py-1.5 text-left transition-colors cursor-pointer"
+                >
+                  <BookOpen size={13} className="text-brand-400 shrink-0" />
+                  <span className="text-xs font-medium text-white">{book.name}</span>
+                  <span className="text-[10px] text-ink-400 tabular-nums">
+                    {book.chapterCount} pasal
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {refLabel ? (
+          loading && searchReferencePreview.length === 0 ? (
+            <div className="h-40 grid place-items-center text-ink-400">
+              <Loader2 size={18} className="animate-spin" />
+            </div>
+          ) : searchReferencePreview.length === 0 ? (
+            <div className="h-40 grid place-items-center px-8 text-center">
+              <p className="text-sm text-ink-300">
+                Ayat tidak ditemukan di {refLabel}.
+              </p>
+            </div>
+          ) : (
+            <ol className="p-2 space-y-0.5">
+              {searchReferencePreview.map((v) => (
+                <li key={`${v.bookId}-${v.chapter}-${v.verse}`}>
+                  <button
+                    onClick={() => {
+                      clearSearch()
+                      void openChapter(v.bookId, v.chapter, v.verse)
+                    }}
+                    onDoubleClick={() => goLive([v])}
+                    className="w-full text-left flex gap-3 rounded-lg px-3 py-2 hover:bg-ink-900 transition-colors group cursor-pointer"
+                  >
+                    <span className="shrink-0 w-6 text-right text-[11px] tabular-nums pt-[3px] font-medium text-brand-400">
+                      {v.verse}
+                    </span>
+                    <span className="text-[13px] leading-relaxed text-ink-200 group-hover:text-white">
+                      {v.text}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )
+        ) : loading && results.length === 0 ? (
+          <div className="h-40 grid place-items-center text-ink-400">
             <Loader2 size={18} className="animate-spin" />
           </div>
-        ) : results.length === 0 ? (
+        ) : !hasAny ? (
           <div className="h-full grid place-items-center px-8 text-center">
             <div>
-              <p className="text-sm text-ink-300">Tidak ada hasil untuk "{searchQuery}"</p>
-              <p className="mt-1.5 text-[11px] text-ink-400 max-w-[340px]">
-                Data contoh baru mencakup beberapa pasal. Pasang Bible pack lengkap
-                lewat tab Alkitab untuk mencari seluruh isi Alkitab.
+              <p className="text-sm text-ink-300">Tidak ada hasil untuk "{searchQuery.trim()}"</p>
+              <p className="mt-1.5 text-[11px] text-ink-400 max-w-[360px]">
+                {isDesktop
+                  ? 'Coba ketik sebagian kata (mis. kas), nama atau singkatan kitab (mis. kis, kpr), atau referensi (mis. yoh 3:16).'
+                  : 'Data contoh baru mencakup beberapa pasal. Pasang Bible pack lengkap lewat tab Alkitab untuk mencari seluruh isi Alkitab.'}
               </p>
             </div>
           </div>
-        ) : (
-          <ol className="p-2 space-y-0.5">
-            {results.map((r) => (
-              <li key={`${r.bookId}-${r.chapter}-${r.verse}`}>
-                <button
-                  onClick={() => { clearSearch(); openChapter(r.bookId, r.chapter) }}
-                  onDoubleClick={() => goLive([r])}
-                  className="w-full text-left rounded-lg px-3 py-2 hover:bg-ink-900 transition-colors group"
-                >
-                  <div className="text-[10px] font-medium text-brand-400 mb-0.5">
-                    {r.bookName} {r.chapter}:{r.verse}
-                  </div>
-                  <p className="text-[13px] leading-relaxed text-ink-300 group-hover:text-white">
-                    <Highlighted text={r.text} ranges={r.highlights} />
-                  </p>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
+        ) : results.length > 0 ? (
+          <section>
+            {searchBookMatches.length > 0 && (
+              <div className="px-4 pt-2.5 pb-1 text-[10px] font-medium uppercase tracking-wider text-ink-400">
+                Cocok di Isi Ayat
+              </div>
+            )}
+            <ol className="p-2 space-y-0.5">
+              {results.map((r) => (
+                <li key={`${r.bookId}-${r.chapter}-${r.verse}`}>
+                  <button
+                    onClick={() => {
+                      clearSearch()
+                      void openChapter(r.bookId, r.chapter, r.verse)
+                    }}
+                    onDoubleClick={() => goLive([r])}
+                    className="w-full text-left rounded-lg px-3 py-2 hover:bg-ink-900 transition-colors group cursor-pointer"
+                  >
+                    <div className="text-[10px] font-medium text-brand-400 mb-0.5">
+                      {r.bookName} {r.chapter}:{r.verse}
+                    </div>
+                    <p className="text-[13px] leading-relaxed text-ink-300 group-hover:text-white">
+                      <Highlighted text={r.text} ranges={r.highlights} />
+                    </p>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
+      </div>
+
+      <div className="h-8 shrink-0 flex items-center px-3 border-t border-ink-800 text-[10px] text-ink-400 gap-4">
+        <span>Enter / klik = buka &amp; sorot</span>
+        <span>Shift+Enter / klik dua kali = langsung tayang</span>
+        <span>Ctrl+F = fokus cari</span>
       </div>
     </>
   )
@@ -239,12 +365,18 @@ function SearchResults({ results, loading }: { results: SearchResult[]; loading:
 
 function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, number]> }) {
   if (ranges.length === 0) return <>{text}</>
-  const [start, end] = ranges[0]
-  return (
-    <>
-      {text.slice(0, start)}
-      <mark className="bg-brand-500/30 text-brand-400 rounded-sm px-0.5">{text.slice(start, end)}</mark>
-      {text.slice(end)}
-    </>
-  )
+  const nodes: ReactNode[] = []
+  let cursor = 0
+  for (const [start, end] of ranges) {
+    if (start < cursor) continue
+    if (start > cursor) nodes.push(text.slice(cursor, start))
+    nodes.push(
+      <mark key={`${start}-${end}`} className="bg-brand-500/30 text-brand-400 rounded-sm px-0.5">
+        {text.slice(start, end)}
+      </mark>,
+    )
+    cursor = end
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor))
+  return <>{nodes}</>
 }

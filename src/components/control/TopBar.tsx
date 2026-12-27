@@ -1,30 +1,39 @@
-import { useEffect, useState } from 'react'
-import { Search, CornerDownLeft, BookOpen, Radio, Settings, Maximize2, Minimize2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Search, CornerDownLeft, BookOpen, Radio, Settings, Maximize2, Minimize2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
+import { bibleSource } from '../../services/bible'
 import { Select } from '../ui/controls'
 import { OutputButton } from './OutputButton'
 import { SettingsModal } from './SettingsModal'
 import { isAppFullscreen, toggleAppFullscreen } from '../../services/platform'
 
 /**
- * The omnibox doubles as reference jump and full-text search.
+ * The omnibox doubles as instant book/reference jump and full-text search.
  *
- * Typing something that parses as a reference ("yoh 3:16") and pressing Enter
- * navigates straight there; anything else searches the active translation. One
- * box means the operator never has to decide which field to use mid-service.
+ * Book matches and reference previews update synchronously as the operator
+ * types ("kis" -> Kisah Para Rasul, "yoh 3:16" -> live verse card). Pressing
+ * Enter opens the top match; Shift+Enter projects it straight to the output.
  */
 export function TopBar() {
   const translations = useAppStore((s) => s.translations)
   const activeTranslationId = useAppStore((s) => s.activeTranslationId)
   const setTranslation = useAppStore((s) => s.setTranslation)
+  const setSearchPreview = useAppStore((s) => s.setSearchPreview)
   const runSearch = useAppStore((s) => s.runSearch)
   const clearSearch = useAppStore((s) => s.clearSearch)
   const jumpToReference = useAppStore((s) => s.jumpToReference)
+  const openChapter = useAppStore((s) => s.openChapter)
+  const goLive = useAppStore((s) => s.goLive)
+  const searchQuery = useAppStore((s) => s.searchQuery)
+  const searchReference = useAppStore((s) => s.searchReference)
+  const searchBookMatches = useAppStore((s) => s.searchBookMatches)
+  const searchReferencePreview = useAppStore((s) => s.searchReferencePreview)
+  const searchResults = useAppStore((s) => s.searchResults)
   const workspaceMode = useAppStore((s) => s.workspaceMode)
   const setWorkspaceMode = useAppStore((s) => s.setWorkspaceMode)
 
-  const [query, setQuery] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
   const [flash, setFlash] = useState<'none' | 'miss'>('none')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -43,6 +52,20 @@ export function TopBar() {
     }
   }, [])
 
+  // Ctrl+F / Ctrl+K focuses the Bible omnibox from anywhere in Bible mode.
+  useEffect(() => {
+    if (workspaceMode !== 'bible') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) {
+        e.preventDefault()
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [workspaceMode])
+
   const handleToggleFullscreen = async () => {
     const next = await toggleAppFullscreen()
     setIsFullscreen(next)
@@ -50,31 +73,66 @@ export function TopBar() {
 
   const installed = translations.filter((t) => t.installed)
 
-  // Search as the operator types, but never on a reference-looking string —
-  // those are meant for Enter, and searching them would only churn the list.
+  // Book matches update synchronously in `setSearchPreview`; debounce only the
+  // async chapter preview / FTS5 prefix query so typing stays snappy.
   useEffect(() => {
-    const looksLikeReference = /\d/.test(query)
-    if (looksLikeReference) return
+    if (searchQuery.trim().length < 2) return
     const timer = setTimeout(() => {
-      if (query.trim().length >= 2) runSearch(query)
-      else clearSearch()
-    }, 180)
+      void runSearch(searchQuery)
+    }, 100)
     return () => clearTimeout(timer)
-  }, [query, runSearch, clearSearch])
+  }, [searchQuery, runSearch])
 
-  async function onSubmit() {
-    const value = query.trim()
+  async function onSubmit(goLiveImmediately = false) {
+    const value = searchQuery.trim()
     if (!value) return
+
+    if (goLiveImmediately) {
+      if (searchReferencePreview.length > 0) {
+        goLive(searchReferencePreview)
+        return
+      }
+      if (searchReference) {
+        const verses = await bibleSource.lookupReference(activeTranslationId, value)
+        if (verses.length > 0) {
+          goLive(verses)
+          return
+        }
+      }
+      if (searchResults.length > 0) {
+        goLive([searchResults[0]])
+        return
+      }
+    }
+
     const jumped = await jumpToReference(value)
     if (jumped) {
       clearSearch()
-      setQuery('')
-    } else {
-      await runSearch(value)
+      return
+    }
+
+    if (
+      searchBookMatches.length > 0 &&
+      value.length >= 3 &&
+      /^[1-3]?\s*[a-z][a-z\s-]*$/i.test(value)
+    ) {
+      await openChapter(searchBookMatches[0].id, 1)
+      clearSearch()
+      return
+    }
+
+    await runSearch(value)
+    if (!searchReference && searchBookMatches.length === 0) {
       setFlash('miss')
       setTimeout(() => setFlash('none'), 600)
     }
   }
+
+  const badgeLabel = searchReference
+    ? 'buka'
+    : searchBookMatches.length > 0
+      ? 'kitab'
+      : 'cari'
 
   return (
     <header className="h-12 shrink-0 flex items-center gap-2 md:gap-3 px-2.5 md:px-3 border-b border-ink-800 bg-ink-900 min-w-0">
@@ -142,17 +200,38 @@ export function TopBar() {
           >
             <Search size={13} className="absolute left-2.5 text-ink-400 shrink-0 pointer-events-none" />
             <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              ref={inputRef}
+              value={searchQuery}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => setSearchPreview(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') onSubmit()
-                if (e.key === 'Escape') { setQuery(''); clearSearch() }
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void onSubmit(e.shiftKey)
+                }
+                if (e.key === 'Escape') {
+                  clearSearch()
+                }
               }}
-              placeholder="Cari kata atau ketik referensi — mis. yoh 3:16"
-              className="w-full min-w-0 h-full bg-transparent pl-8 pr-2.5 lg:pr-16 text-xs text-white placeholder:text-ink-400 focus:outline-none"
+              placeholder="Cari kata, kitab, atau referensi — mis. kis, yoh 3:16"
+              className="w-full min-w-0 h-full bg-transparent pl-8 pr-8 lg:pr-24 text-xs text-white placeholder:text-ink-400 focus:outline-none"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearSearch()
+                  inputRef.current?.focus()
+                }}
+                title="Bersihkan pencarian (Esc)"
+                className="absolute right-2 lg:right-14 text-ink-400 hover:text-white cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
             <kbd className="hidden lg:flex absolute right-2 items-center gap-1 text-[9px] text-ink-400 border border-ink-700 rounded px-1 py-0.5 pointer-events-none">
-              <CornerDownLeft size={9} /> jump
+              <CornerDownLeft size={9} /> {badgeLabel}
             </kbd>
           </div>
         </>

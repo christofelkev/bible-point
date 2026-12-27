@@ -28,6 +28,7 @@ function snapshot(state: ReturnType<typeof useAppStore.getState>): PersistedSett
     selectedMonitorId: state.selectedMonitorId,
     stageMonitorId: state.stageMonitorId,
     stageDisplay: state.stageDisplay,
+    countdownConfig: state.countdown.config,
     workspaceMode: state.workspaceMode,
     mediaLibrary: state.mediaLibrary,
     mediaFolders: state.mediaFolders,

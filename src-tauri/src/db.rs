@@ -176,15 +176,79 @@ pub fn uninstall(conn: &mut Connection, translation_id: &str) -> rusqlite::Resul
     tx.commit()
 }
 
-/// Escapes a user's words into an FTS5 MATCH expression.
+/// Escapes a user's words into an FTS5 prefix MATCH expression.
 ///
-/// Every token is wrapped in double quotes so punctuation the operator types —
-/// apostrophes, colons, hyphens — is treated as text rather than FTS syntax.
-/// Without this, searching for a phrase containing `-` silently becomes a NOT.
+/// Every token is wrapped in double quotes with a trailing `*` so partial words
+/// typed live ("kas") match full words ("kasih") while punctuation the operator
+/// types — apostrophes, colons, hyphens — stays literal text rather than FTS
+/// syntax. Tokens with no alphanumeric characters are dropped so stray symbols
+/// like "-" never become empty/broken expressions.
 pub fn to_match_expression(query: &str) -> String {
     query
         .split_whitespace()
-        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .filter(|t| t.chars().any(|c| c.is_alphanumeric()))
+        .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn match_expression_uses_safe_prefix_tokens() {
+        assert_eq!(to_match_expression("kas"), "\"kas\"*");
+        assert_eq!(to_match_expression("kasih all"), "\"kasih\"* \"all\"*");
+        assert_eq!(to_match_expression("tidak-ada"), "\"tidak-ada\"*");
+        assert_eq!(to_match_expression("a \"b\""), "\"a\"* \"\"\"b\"\"\"*");
+        assert_eq!(to_match_expression("  ---  "), "");
+    }
+
+    #[test]
+    fn fts_prefix_search_finds_partial_indonesian_words() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE translations (id TEXT PRIMARY KEY);
+            CREATE TABLE verses (
+                id INTEGER PRIMARY KEY,
+                translation_id TEXT NOT NULL,
+                book_id TEXT NOT NULL,
+                chapter INTEGER NOT NULL,
+                verse INTEGER NOT NULL,
+                text TEXT NOT NULL
+            );
+            CREATE VIRTUAL TABLE verses_fts USING fts5(
+                text,
+                content='verses',
+                content_rowid='id',
+                tokenize="unicode61 remove_diacritics 2"
+            );
+            "#,
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO verses (id, translation_id, book_id, chapter, verse, text)
+             VALUES (1, 'tb', 'JHN', 3, 16, 'Karena begitu besar kasih Allah akan dunia ini')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO verses_fts (rowid, text) VALUES (1, 'Karena begitu besar kasih Allah akan dunia ini')",
+            [],
+        )
+        .unwrap();
+
+        let hits = search(&conn, "tb", &to_match_expression("kas"), 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].verse, 16);
+
+        let multi = search(&conn, "tb", &to_match_expression("kas all"), 10).unwrap();
+        assert_eq!(multi.len(), 1);
+
+        let miss = search(&conn, "tb", &to_match_expression("xyz"), 10).unwrap();
+        assert!(miss.is_empty());
+    }
 }

@@ -1,7 +1,14 @@
 import type { Book, SearchResult, Translation, Verse } from '../types/bible'
 import type { Background, MediaFolder, Theme, Typography, StageLayout, Overlay, Transition } from '../types/theme'
-import type { AppWorkspaceMode, ProjectionMode, ProjectionSlide, StageDisplayConfig } from '../types/projection'
-import type { InstallProgress, SideloadMeta } from '../services/bible'
+import type {
+  AppWorkspaceMode,
+  CountdownConfig,
+  CountdownSnapshot,
+  ProjectionMode,
+  ProjectionSlide,
+  StageDisplayConfig,
+} from '../types/projection'
+import type { InstallProgress, ParsedReference, SideloadMeta } from '../services/bible'
 import type { MonitorInfo } from '../services/projection'
 import type { Song, SongFolder, SongPlaylist, TypographyQuickOverride } from '../types/song'
 import type { PresentationDeck } from '../types/presentation'
@@ -60,7 +67,7 @@ export interface PlaylistItem {
   typographyOverride?: PlaylistTypographyOverride
 }
 
-export type PanelTab = 'design' | 'playlist' | 'library'
+export type PanelTab = 'design' | 'playlist' | 'library' | 'timer'
 
 export interface BibleSlice {
   translations: Translation[]
@@ -72,17 +79,23 @@ export interface BibleSlice {
   loadingChapter: boolean
   selection: number[]
   searchQuery: string
+  searchBookMatches: Book[]
+  searchReference: ParsedReference | null
+  searchReferencePreview: Verse[]
   searchResults: SearchResult[]
   searching: boolean
+  scrollToVerse: number | null
   installProgress: Record<string, InstallProgress>
   installError: Record<string, string>
 
   setTranslation: (id: string) => Promise<void>
-  openChapter: (bookId: string, chapter: number) => Promise<void>
+  openChapter: (bookId: string, chapter: number, focusVerse?: number) => Promise<void>
+  clearScrollToVerse: () => void
   stepChapter: (delta: number) => Promise<boolean>
   toggleVerse: (verse: number, extend: boolean) => void
   selectOnly: (verse: number) => void
   clearSelection: () => void
+  setSearchPreview: (query: string) => void
   runSearch: (query: string) => Promise<void>
   clearSearch: () => void
   jumpToReference: (reference: string) => Promise<boolean>
@@ -182,6 +195,7 @@ export interface ProjectionSlice {
   selectedMonitorId: string | null
   stageMonitorId: string | null
   stageDisplay: StageDisplayConfig
+  countdown: CountdownSnapshot
   playlist: PlaylistItem[]
   activePlaylistId: string | null
 
@@ -200,6 +214,11 @@ export interface ProjectionSlice {
   openStage: () => Promise<void>
   closeStage: () => Promise<void>
   patchStageDisplay: (patch: Partial<StageDisplayConfig>) => void
+  patchCountdownConfig: (patch: Partial<CountdownConfig>) => void
+  startCountdown: () => void
+  pauseCountdown: () => void
+  resetCountdown: () => void
+  adjustCountdownMs: (deltaMs: number) => void
   addToPlaylist: (verses?: Verse[]) => void
   addSongToPlaylist: (song: Song) => void
   removeFromPlaylist: (id: string) => void

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DEFAULT_STAGE_DISPLAY_CONFIG, type ProjectionMode, type ProjectionState } from '../../types/projection'
 import { formatRange } from '../../types/bible'
 import { VerseStage } from './VerseStage'
+import { formatCountdownMs, resolveRemainingMs } from './countdownMath'
 
 interface Props {
   state: ProjectionState
@@ -67,20 +68,32 @@ function isLowLuminanceHex(color: string): boolean {
 export function StageDisplay({ state }: Props) {
   const config = state.stageDisplay ?? DEFAULT_STAGE_DISPLAY_CONFIG
   const [clockText, setClockText] = useState(() => formatDigitalClock(new Date()))
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const countdown = state.countdown
+  const showStageCountdown = Boolean(
+    countdown && countdown.status !== 'idle' && countdown.config.showOnStage,
+  )
 
   useEffect(() => {
-    if (config.mode !== 'confidence' || !config.showClock) return
+    const needClock = config.mode === 'confidence' && config.showClock
+    const needCountdown = Boolean(countdown && countdown.status === 'running' && countdown.config.showOnStage)
+    if (!needClock && !needCountdown) return
+    const intervalMs = needCountdown ? 250 : 1000
     const syncFrame = window.requestAnimationFrame(() => {
-      setClockText(formatDigitalClock(new Date()))
+      const now = new Date()
+      if (needClock) setClockText(formatDigitalClock(now))
+      if (needCountdown) setNowMs(now.getTime())
     })
     const timer = window.setInterval(() => {
-      setClockText(formatDigitalClock(new Date()))
-    }, 1000)
+      const now = new Date()
+      if (needClock) setClockText(formatDigitalClock(now))
+      if (needCountdown) setNowMs(now.getTime())
+    }, intervalMs)
     return () => {
       window.cancelAnimationFrame(syncFrame)
       window.clearInterval(timer)
     }
-  }, [config.mode, config.showClock])
+  }, [config.mode, config.showClock, countdown])
 
   if (config.mode === 'mirror-clean') {
     const needsLightText = isLowLuminanceHex(state.theme.typography.color)
@@ -88,6 +101,10 @@ export function StageDisplay({ state }: Props) {
       <VerseStage
         state={{
           ...state,
+          countdown:
+            showStageCountdown && countdown
+              ? { ...countdown, config: { ...countdown.config, showOnAudience: true } }
+              : null,
           theme: {
             ...state.theme,
             background: { kind: 'solid', color: '#000000' },
@@ -151,6 +168,34 @@ export function StageDisplay({ state }: Props) {
         </div>
 
         <div className="shrink-0 flex items-center gap-[1.8cqw]">
+          {showStageCountdown && countdown && (() => {
+            const rem = resolveRemainingMs(countdown, nowMs)
+            const expired = rem <= 0
+            if (expired && countdown.config.onExpire === 'hide') return null
+            const displayMs =
+              expired && (countdown.config.onExpire === 'hold' || countdown.config.onExpire === 'message')
+                ? 0
+                : rem
+            const text =
+              expired && countdown.config.onExpire === 'message' && countdown.config.expireMessage.trim()
+                ? countdown.config.expireMessage.trim()
+                : formatCountdownMs(displayMs, countdown.config.format)
+            const isWarn = rem <= 60_000
+            return (
+              <span
+                className="inline-flex items-center gap-[0.8cqw] px-[1.4cqw] py-[0.4cqh] rounded-md border font-mono font-bold tabular-nums tracking-tight"
+                style={{
+                  fontSize: '3.2cqh',
+                  color: isWarn ? countdown.config.warningColor : countdown.config.color,
+                  borderColor: isWarn ? `${countdown.config.warningColor}88` : 'rgba(255,255,255,0.22)',
+                  background: isWarn ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.08)',
+                }}
+              >
+                {text}
+              </span>
+            )
+          })()}
+
           <span
             className={`inline-flex items-center gap-[0.8cqw] px-[1.3cqw] py-[0.5cqh] rounded-md border font-bold uppercase tracking-wider ${modeBadge.className}`}
             style={{ fontSize: '2.3cqh' }}

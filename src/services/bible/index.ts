@@ -4,7 +4,8 @@ import { TauriBibleSource } from './TauriBibleSource'
 
 export type { BibleSource, InstallProgress, InstallPhase, SideloadMeta } from './BibleSource'
 export { highlightRanges } from './BibleSource'
-export { parseReference } from './parseReference'
+export { parseReference, parseReferencePreview } from './parseReference'
+export type { ParsedReference, ReferencePreview } from './parseReference'
 export { MockBibleSource } from './MockBibleSource'
 export { TauriBibleSource } from './TauriBibleSource'
 

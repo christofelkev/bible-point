@@ -1,5 +1,5 @@
 import type { Background, MediaFolder, Theme } from '../../types/theme'
-import type { StageDisplayConfig } from '../../types/projection'
+import type { CountdownConfig, StageDisplayConfig } from '../../types/projection'
 import type { PlaylistItem } from '../../store/useAppStore'
 
 /**
@@ -32,6 +32,7 @@ export interface PersistedSettings {
   selectedMonitorId: string | null
   stageMonitorId?: string | null
   stageDisplay?: StageDisplayConfig
+  countdownConfig?: CountdownConfig
   workspaceMode?: 'bible' | 'live'
   mediaLibrary?: Background[]
   mediaFolders?: MediaFolder[]

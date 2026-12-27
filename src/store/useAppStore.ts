@@ -16,7 +16,8 @@ import { DEFAULT_SONGS } from '../data/defaultSongs'
 import { presentationStore } from '../services/presentation'
 import { DEFAULT_SECTION_HOTKEYS } from '../data/songHotkeys'
 import { DEFAULT_PANEL_SIZES, DEFAULT_PANEL_COLLAPSED } from './types'
-import { DEFAULT_STAGE_DISPLAY_CONFIG } from '../types/projection'
+import { DEFAULT_COUNTDOWN_CONFIG, DEFAULT_STAGE_DISPLAY_CONFIG } from '../types/projection'
+import { computeInitialDurationMs } from '../components/stage/countdownMath'
 import { cloneTheme, setIdCounter } from './utils'
 import { clampUiZoom, isTauri, setAppFullscreen, setAppUiZoom } from '../services/platform'
 import type { Theme } from '../types/theme'
@@ -50,6 +51,11 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
         (saved.mediaLibrary ?? []).map(rehydrateBackground),
       )
 
+      const restoredCountdownConfig = {
+        ...DEFAULT_COUNTDOWN_CONFIG,
+        ...(saved.countdownConfig ?? {}),
+      }
+
       set({
         // Built-ins always come from code; saved presets are appended. A saved
         // preset that shares an id with a built-in would be a bug, not a case
@@ -65,6 +71,13 @@ export const useAppStore = create<AppState>()((set, get, api) => ({
         stageDisplay: {
           ...DEFAULT_STAGE_DISPLAY_CONFIG,
           ...(saved.stageDisplay ?? {}),
+        },
+        // Always reopen idle so a countdown never auto-fires on Sunday morning.
+        countdown: {
+          status: 'idle',
+          targetEpochMs: null,
+          remainingMs: computeInitialDurationMs(restoredCountdownConfig),
+          config: restoredCountdownConfig,
         },
         workspaceMode: saved.workspaceMode ?? 'bible',
         mediaLibrary,

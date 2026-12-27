@@ -3,6 +3,7 @@ import type { ProjectionState } from '../../types/projection'
 import { formatRange } from '../../types/bible'
 import { fontStack } from '../../data/presets'
 import { StageBackground } from './StageBackground'
+import { CountdownOverlay } from './CountdownOverlay'
 
 /**
  * Never shrink past this. Text this much smaller than the operator asked for is
@@ -52,8 +53,15 @@ interface Props {
  * 320px preview thumbnail identically.
  */
 export function VerseStage({ state, showSafeArea = false }: Props) {
-  const { theme, verses, slide, mode, revision } = state
+  const { theme, verses, slide, mode, revision, countdown } = state
   const { typography: type, layout, transition } = theme
+  const showAudienceCountdown = Boolean(
+    countdown &&
+      countdown.status !== 'idle' &&
+      countdown.config.showOnAudience &&
+      mode !== 'black',
+  )
+  const fullscreenCountdown = showAudienceCountdown && countdown?.config.position === 'fullscreen'
 
   // Retrigger the entrance animation whenever a new snapshot arrives.
   const [entered, setEntered] = useState(false)
@@ -290,7 +298,7 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
       )}
 
       {/* 1. Presentation Slide Image (respects mediaBox & slideScale with zero cropping) */}
-      {mode === 'live' && isImageSlide && (
+      {!fullscreenCountdown && mode === 'live' && isImageSlide && (
         <div
           className="absolute flex items-center justify-center overflow-hidden"
           style={{ ...slideBoxStyle, ...enterStyle }}
@@ -308,7 +316,7 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
       )}
 
       {/* 2. Text Content (Song Lyrics or Bible Verses) */}
-      {showText && (
+      {!fullscreenCountdown && showText && (
         <div
           ref={flowRef}
           className={textBox ? 'absolute flex flex-col overflow-hidden' : 'absolute inset-0 flex flex-col'}
@@ -384,7 +392,7 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
         </div>
       )}
 
-      {mode === 'logo' && (
+      {!fullscreenCountdown && mode === 'logo' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-[2cqh] text-white/90">
           <img
             src="/app-logo.png"
@@ -396,6 +404,18 @@ export function VerseStage({ state, showSafeArea = false }: Props) {
             BIBLE POINT
           </div>
         </div>
+      )}
+
+      {showAudienceCountdown && countdown && (
+        <CountdownOverlay
+          countdown={countdown}
+          fontFamily={
+            type.fontSrc
+              ? `"${type.fontFamily}", ${fontStack('Inter')}`
+              : fontStack(type.fontFamily)
+          }
+          textShadow={textShadow}
+        />
       )}
     </div>
   )

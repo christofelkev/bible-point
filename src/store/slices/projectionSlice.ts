@@ -1,6 +1,12 @@
 import type { StateCreator } from 'zustand'
 import type { AppState, ProjectionSlice, PlaylistItem, PlaylistTypographyOverride } from '../types'
-import { DEFAULT_STAGE_DISPLAY_CONFIG, type ProjectionSlide, type ProjectionState } from '../../types/projection'
+import {
+  DEFAULT_COUNTDOWN_CONFIG,
+  DEFAULT_STAGE_DISPLAY_CONFIG,
+  type ProjectionSlide,
+  type ProjectionState,
+} from '../../types/projection'
+import { computeInitialDurationMs, resolveRemainingMs } from '../../components/stage/countdownMath'
 import { formatRange } from '../../types/bible'
 import { projectionChannel, outputWindow, defaultMonitor } from '../../services/projection'
 import { isTauri } from '../../services/platform'
@@ -40,6 +46,12 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
   selectedMonitorId: null,
   stageMonitorId: null,
   stageDisplay: { ...DEFAULT_STAGE_DISPLAY_CONFIG },
+  countdown: {
+    status: 'idle',
+    targetEpochMs: null,
+    remainingMs: DEFAULT_COUNTDOWN_CONFIG.durationSeconds * 1000,
+    config: { ...DEFAULT_COUNTDOWN_CONFIG },
+  },
 
   playlist: [],
   activePlaylistId: null,
@@ -243,6 +255,95 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
     get().publish()
   },
 
+  patchCountdownConfig(patch) {
+    const prev = get().countdown
+    const nextConfig = { ...prev.config, ...patch }
+    const timingChanged =
+      (patch.mode !== undefined && patch.mode !== prev.config.mode) ||
+      (patch.durationSeconds !== undefined && patch.durationSeconds !== prev.config.durationSeconds) ||
+      (patch.targetTime !== undefined && patch.targetTime !== prev.config.targetTime)
+
+    // Editing duration/target while idle updates the previewed starting time
+    // immediately without forcing a running timer to jump unexpectedly.
+    const nextRemainingMs =
+      prev.status === 'idle' && timingChanged
+        ? computeInitialDurationMs(nextConfig)
+        : prev.remainingMs
+
+    set({
+      countdown: {
+        ...prev,
+        config: nextConfig,
+        remainingMs: nextRemainingMs,
+      },
+    })
+    get().publish()
+  },
+
+  startCountdown() {
+    const prev = get().countdown
+    const now = Date.now()
+    const remainingMs =
+      prev.status === 'paused' ? prev.remainingMs : computeInitialDurationMs(prev.config, now)
+    set({
+      countdown: {
+        ...prev,
+        status: 'running',
+        remainingMs,
+        targetEpochMs: now + remainingMs,
+      },
+    })
+    get().publish()
+  },
+
+  pauseCountdown() {
+    const prev = get().countdown
+    if (prev.status !== 'running') return
+    const remainingMs = resolveRemainingMs(prev, Date.now())
+    set({
+      countdown: {
+        ...prev,
+        status: 'paused',
+        targetEpochMs: null,
+        remainingMs,
+      },
+    })
+    get().publish()
+  },
+
+  resetCountdown() {
+    const prev = get().countdown
+    set({
+      countdown: {
+        ...prev,
+        status: 'idle',
+        targetEpochMs: null,
+        remainingMs: computeInitialDurationMs(prev.config),
+      },
+    })
+    get().publish()
+  },
+
+  adjustCountdownMs(deltaMs) {
+    const prev = get().countdown
+    if (prev.status === 'running' && prev.targetEpochMs != null) {
+      set({
+        countdown: {
+          ...prev,
+          targetEpochMs: prev.targetEpochMs + deltaMs,
+        },
+      })
+    } else {
+      set({
+        countdown: {
+          ...prev,
+          remainingMs: Math.max(0, prev.remainingMs + deltaMs),
+        },
+      })
+    }
+    get().publish()
+  },
+
   publish() {
     const {
       mode,
@@ -258,6 +359,7 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
       songs,
       activeSongId,
       stageDisplay,
+      countdown,
       revision,
     } = get()
     const activeItem = activePlaylistId
@@ -297,6 +399,7 @@ export const createProjectionSlice: StateCreator<AppState, [], [], ProjectionSli
       nextLabel,
       theme: activeTheme,
       stageDisplay,
+      countdown,
       revision,
     }
     projectionChannel.publish(snapshot)
