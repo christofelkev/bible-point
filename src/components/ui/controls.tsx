@@ -1,15 +1,83 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown } from 'lucide-react'
 import clsx from 'clsx'
 
-/** A titled group of controls inside the right-hand panel. */
-export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export type SectionAccent = 'brand' | 'sky' | 'violet' | 'emerald' | 'amber' | 'rose' | 'slate'
+
+const SECTION_ACCENT: Record<SectionAccent, { icon: string; strip: string }> = {
+  brand: { icon: 'text-brand-400', strip: 'border-l-brand-500/80' },
+  sky: { icon: 'text-sky-400', strip: 'border-l-sky-400/80' },
+  violet: { icon: 'text-violet-400', strip: 'border-l-violet-400/80' },
+  emerald: { icon: 'text-emerald-400', strip: 'border-l-emerald-400/80' },
+  amber: { icon: 'text-amber-400', strip: 'border-l-amber-400/80' },
+  rose: { icon: 'text-rose-400', strip: 'border-l-rose-400/80' },
+  slate: { icon: 'text-ink-300', strip: 'border-l-ink-400/70' },
+}
+
+/** A distinct, collapsible card group of controls inside the right-hand panel. */
+export function Section({
+  title,
+  icon,
+  accent = 'slate',
+  action,
+  collapsible = true,
+  defaultOpen = true,
+  children,
+}: {
+  title: string
+  icon?: ReactNode
+  accent?: SectionAccent
+  action?: ReactNode
+  collapsible?: boolean
+  defaultOpen?: boolean
+  children: ReactNode
+}) {
+  const [open, setOpen] = useState(defaultOpen)
+  const tone = SECTION_ACCENT[accent]
+
   return (
-    <section className="border-b border-ink-800 px-4 py-4">
-      <header className="flex items-center justify-between mb-3">
-        <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">{title}</h3>
-        {action}
+    <section
+      className={clsx(
+        'rounded-xl border border-ink-700/80 border-l-2 bg-ink-850 overflow-hidden shadow-xs',
+        tone.strip,
+      )}
+    >
+      <header
+        className={clsx(
+          'flex items-center justify-between gap-2 px-3 py-2 bg-ink-800/75',
+          open && 'border-b border-ink-700/60',
+        )}
+      >
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer group"
+          >
+            {icon && <span className={clsx('shrink-0', tone.icon)}>{icon}</span>}
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/90 truncate group-hover:text-white">
+              {title}
+            </h3>
+            <ChevronDown
+              size={13}
+              className={clsx(
+                'ml-auto shrink-0 text-ink-400 transition-transform group-hover:text-ink-300',
+                !open && '-rotate-90',
+              )}
+            />
+          </button>
+        ) : (
+          <div className="flex-1 min-w-0 flex items-center gap-1.5">
+            {icon && <span className={clsx('shrink-0', tone.icon)}>{icon}</span>}
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/90 truncate">
+              {title}
+            </h3>
+          </div>
+        )}
+        {action && <div className="shrink-0 flex items-center">{action}</div>}
       </header>
-      <div className="space-y-3">{children}</div>
+      {open && <div className="p-3 space-y-3">{children}</div>}
     </section>
   )
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine,
   FoldVertical, Save, Upload, Palette, Trash2, X, Share, FolderInput, Type as TypeIcon,
-  RefreshCw, Sliders, Video,
+  RefreshCw, Sliders, Video, Image as ImageIcon, LayoutTemplate, Sparkles,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useAppStore } from '../../store/useAppStore'
@@ -117,9 +117,11 @@ export function DesignPanel() {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="flex-1 overflow-y-auto bg-ink-950/60 p-2.5 space-y-2.5">
       <Section
         title="Preset"
+        icon={<Palette size={13} />}
+        accent="brand"
         action={
           <div className="flex items-center gap-0.5">
             <Button
@@ -221,7 +223,7 @@ export function DesignPanel() {
         )}
       </Section>
 
-      <Section title="Background">
+      <Section title="Background" icon={<ImageIcon size={13} />} accent="sky">
         <Field label="Jenis">
           <Segmented
             value={backgroundChoice}
@@ -401,7 +403,7 @@ export function DesignPanel() {
         </Field>
       </Section>
 
-      <Section title="Tipografi">
+      <Section title="Tipografi" icon={<TypeIcon size={13} />} accent="violet">
         <Field label="Font">
           {type.fontSrc ? (
             <div className="flex-1 flex items-center gap-2 min-w-0">
@@ -476,6 +478,8 @@ export function DesignPanel() {
 
       <Section
         title="Tata Letak Stage"
+        icon={<LayoutTemplate size={13} />}
+        accent="emerald"
         action={
           <Button
             size="sm"
@@ -606,7 +610,7 @@ export function DesignPanel() {
         )}
       </Section>
 
-      <Section title="Transisi">
+      <Section title="Transisi" icon={<Sparkles size={13} />} accent="amber">
         <Field label="Efek">
           <Select
             className="flex-1 h-7"

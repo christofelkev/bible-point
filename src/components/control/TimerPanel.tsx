@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Pause, Play, RotateCcw } from 'lucide-react'
+import { BellRing, Clock, Monitor, Pause, Play, RotateCcw, Sliders, Timer } from 'lucide-react'
 import { useAppStore } from '../../store/useAppStore'
 import type {
   CountdownExpireAction,
@@ -97,9 +97,12 @@ export function TimerPanel() {
       : formatCountdownMs(remainingMs, config.format)
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    <div className="flex-1 overflow-y-auto bg-ink-950/60 p-2.5 space-y-2.5">
       <Section
         title="Kontrol"
+        icon={<Timer size={13} />}
+        accent="emerald"
+        collapsible={false}
         action={
           <span
             className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
@@ -157,7 +160,7 @@ export function TimerPanel() {
         </div>
       </Section>
 
-      <Section title="Waktu">
+      <Section title="Waktu" icon={<Clock size={13} />} accent="sky">
         <Field label="Mode">
           <Segmented
             value={config.mode}
@@ -235,7 +238,7 @@ export function TimerPanel() {
         </Field>
       </Section>
 
-      <Section title="Target Layar">
+      <Section title="Target Layar" icon={<Monitor size={13} />} accent="brand">
         <Field label="Proyektor" hint="Layar jemaat">
           <Toggle
             checked={config.showOnAudience}
@@ -250,7 +253,7 @@ export function TimerPanel() {
         </Field>
       </Section>
 
-      <Section title="Tampilan">
+      <Section title="Tampilan" icon={<Sliders size={13} />} accent="violet">
         <Field label="Posisi">
           <Select
             value={config.position}
@@ -305,7 +308,7 @@ export function TimerPanel() {
         )}
       </Section>
 
-      <Section title="Saat Waktu Habis">
+      <Section title="Saat Waktu Habis" icon={<BellRing size={13} />} accent="rose">
         <Field label="Aksi">
           <Select
             value={config.onExpire}
