@@ -57,7 +57,7 @@ export function SplashScreen({ isReady }: Props) {
 
         {/* Versi */}
         <span className="text-[11px] font-mono text-ink-500">
-          v{import.meta.env.VITE_APP_VERSION || '0.3.2'}
+          v{import.meta.env.VITE_APP_VERSION || '0.3.3'}
         </span>
       </div>
     </div>

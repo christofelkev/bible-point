@@ -60,7 +60,7 @@ const DOT_COLORS: Record<string, string> = {
   rose: 'bg-rose-400',
 }
 
-const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.3.2'
+const APP_VERSION = import.meta.env.VITE_APP_VERSION || '0.3.3'
 
 export function SettingsModal({
   isOpen,
